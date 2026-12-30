@@ -14,6 +14,8 @@
     if (!copied) throw new Error('Copying is blocked.');
   };
 
+  window.copyText = copy;
+
   document.getElementById('result').addEventListener('click', async event => {
     const button = event.target.closest('.copy');
     if (!button) return;

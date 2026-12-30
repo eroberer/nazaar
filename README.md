@@ -115,6 +115,7 @@ These values in `application.yml` control the requests:
 | `max-request-length` | The most characters per request. The default, 300000, is roughly 75000 to 100000 tokens. A larger pull request is split. Lower it for a small model. |
 | `max-related-length` | The most characters of related classes per request. Lower is faster, higher can find more regressions. |
 | `parallel-requests` | How many requests run at the same time. Try 1 if your LLM serves only one at a time. |
+| `max-reviews` | How many pull requests are reviewed at the same time. More of them wait for their turn. |
 | `time-limit` | How long to wait for the model. |
 | `check-findings` | Whether the model checks its own findings and removes the wrong ones. |
 | `skip-files` | Changed files that are not reviewed, such as lock files and generated code. |
@@ -133,6 +134,21 @@ The copies hold your company's code, unencrypted, in the folder `repositories` n
 
 Before Nazaar uses a copy, Bitbucket has to show the pull request to the user's own token. If git over HTTP is turned
 off in Bitbucket, Nazaar downloads a zip file for each new commit instead.
+
+## Share a review
+
+While a review is open, the address bar shows a short link such as `http://<address>:6297/SHOP/orders/42`. **Share** copies
+it. Whoever opens it sees the same review: at the same stage while it runs, or the finished one. **Clear** goes back to the
+list and removes the link from the address bar.
+
+- The link holds only the project, repository and number. Everyone needs their own settings, and Bitbucket has to show
+  them the pull request. The link means the Bitbucket server in their settings.
+- People who use Nazaar in different languages get separate reviews, because the model writes in one language.
+- If you open Nazaar as `localhost`, the link gets this computer's network address instead. If that is not the right one,
+  for example behind a proxy, set `app.address` in `application.yml`.
+
+Only three reviews run at the same time (`app.review.max-reviews`), and up to 50 more wait for their turn. Beyond that,
+Nazaar asks people to try again later, so that many requests cannot use up the memory.
 
 ## Saved reviews
 

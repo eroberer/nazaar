@@ -29,6 +29,7 @@
   };
 
   window.readSettings = read;
+  window.settingsMissing = missing;
   // Opens Settings when something is missing, and tells whether it did.
   window.askForSettings = () => {
     if (!missing()) return false;

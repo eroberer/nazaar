@@ -11,6 +11,7 @@ import dev.codereview.review.Category;
 import dev.codereview.review.ReviewResult;
 import dev.codereview.review.ReviewService;
 import dev.codereview.review.SavedReviews;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.HashMap;
@@ -42,9 +43,11 @@ class ReviewController {
     private final ITemplateEngine templates;
     private final ConnectionSettings defaults;
     private final boolean checkFindings;
+    private final ShareAddress shareAddress;
 
     ReviewController(ReviewService reviews, BitbucketPullRequests bitbucket, ReviewStream stream,
                      SavedReviews saved, BifrostModels models, ITemplateEngine templates,
+                     ShareAddress shareAddress,
                      @Value("${app.defaults.bitbucket-url:}") String bitbucketUrl,
                      @Value("${app.defaults.bifrost-url:}") String bifrostUrl,
                      @Value("${app.defaults.bifrost-model:}") String bifrostModel,
@@ -55,12 +58,15 @@ class ReviewController {
         this.saved = saved;
         this.models = models;
         this.templates = templates;
+        this.shareAddress = shareAddress;
         this.defaults = new ConnectionSettings(bitbucketUrl, "", bifrostUrl, "", bifrostModel);
         this.checkFindings = checkFindings;
     }
 
-    @GetMapping({"/", "/review"})
-    String page(Model model) {
+    /** The last address is the short link to a review. The page reads it and asks for that review itself. */
+    @GetMapping({"/", "/review", "/{project}/{repository}/{id:\\d+}"})
+    String page(HttpServletRequest request, Model model) {
+        model.addAttribute("shareAddress", shareAddress.of(request));
         model.addAttribute("defaults", defaults);
         model.addAttribute("checkFindings", checkFindings);
         return "index";
@@ -102,7 +108,7 @@ class ReviewController {
                 @ModelAttribute ConnectionSettings settings, Locale language, HttpServletResponse response)
             throws IOException {
         stream.send(response, language, (progress, soFar) -> html(language, reviews.review(url, Language.of(language),
-                again, settings, progress, result -> soFar.accept(html(language, result)))));
+                again, settings, progress, result -> soFar.accept(() -> html(language, result)))));
     }
 
     private String html(Locale language, ReviewResult result) {

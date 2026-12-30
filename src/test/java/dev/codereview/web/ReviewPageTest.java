@@ -54,6 +54,14 @@ class ReviewPageTest {
                 "Önerilen:", "Ne yapmalı?", "İnceleme eforu: düşük");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/SHOP/orders/42", "/~ayse/my.repo/7"})
+    void opensThePageForASharedLink(String path) throws Exception {
+        mvc.perform(get(path)).andExpect(status().isOk()).andExpect(xpath("//p[@id='share']/@data-home").string("/"))
+                .andExpect(xpath("//form[@id='review-form']/@action").string("/review"));
+        mvc.perform(get("/SHOP/orders/latest")).andExpect(status().isNotFound());
+    }
+
     @Test
     void showsTheVersionAndTheTerms() throws Exception {
         mvc.perform(get("/")).andExpect(status().isOk())

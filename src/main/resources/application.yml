@@ -19,6 +19,9 @@ app:
     bitbucket-url: ""
     bifrost-url: ""
     bifrost-model: ""
+  # The address in shared links, such as https://nazaar.example.com. Empty means the address in the browser, or this
+  # computer's network address when that is localhost.
+  address: ""
   # A folder on this computer with extra SKILL.md files that apply to every project. Empty means none.
   # Example: C:/company/skills
   skills-folder: ""
@@ -42,6 +45,8 @@ app:
     max-related-length: 80000
     # How many requests run at the same time. More is not always faster: try 1 if your LLM serves only one at a time.
     parallel-requests: 3
+    # How many pull requests are reviewed at the same time. More of them wait for their turn, so that memory does not run out.
+    max-reviews: 3
     # How long to wait for the model. The user can cancel earlier with Clear.
     time-limit: 10m
     # The model checks its own findings and removes the wrong ones. This takes extra time. Set to false to turn it off.

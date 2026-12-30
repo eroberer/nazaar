@@ -21,7 +21,9 @@ import org.springframework.stereotype.Component;
 @Component
 class RepositoryCache {
 
-    private static final long MAX_CHARACTERS = 100_000_000;
+    /** Leaves most of the memory to the reviews. A copy that is dropped here can be read again from the disk. */
+    private static final long MAX_CHARACTERS = Math.min(100_000_000, Runtime.getRuntime().maxMemory() / 8);
+    private static final int MAX_READS = 4;
 
     /** A commit never changes, so a copy never becomes outdated. */
     record Key(String server, String projectKey, String repository, String commit) {
@@ -41,7 +43,7 @@ class RepositoryCache {
 
     private final Map<Key, CompletableFuture<Copy>> copies = new LinkedHashMap<>(16, 0.75f, true);
     // A shared read goes on when the user who started it cancels, because others may wait for it.
-    private final ExecutorService executor = Executors.newCachedThreadPool();
+    private final ExecutorService executor = Executors.newFixedThreadPool(MAX_READS);
 
     synchronized CompletableFuture<Copy> get(Key key, Supplier<Copy> reader) {
         CompletableFuture<Copy> known = copies.get(key);

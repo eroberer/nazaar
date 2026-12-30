@@ -31,13 +31,13 @@ class ReviewStreamTest {
         stream.send(response, TURKISH, (progress, soFar) -> {
             progress.accept(Progress.reading("Ödeme"));
             progress.accept(Progress.waitingForModel(1, 3));
-            soFar.accept("<p>");
+            soFar.accept(() -> "<p>");
             return "<p>\n</p>";
         });
 
         assertThat(new String(response.getContentAsByteArray(), "UTF-8").lines()).containsExactly(
-                "{\"step\":\"READING\",\"title\":\"Ödeme\",\"done\":0,\"parts\":0}",
-                "{\"step\":\"MODEL\",\"title\":null,\"done\":1,\"parts\":3}",
+                "{\"step\":\"READING\",\"title\":\"Ödeme\",\"done\":0,\"parts\":0,\"elapsed\":0}",
+                "{\"step\":\"MODEL\",\"title\":null,\"done\":1,\"parts\":3,\"elapsed\":0}",
                 "{\"partial\":\"<p>\"}",
                 "{\"html\":\"<p>\\n</p>\"}");
     }

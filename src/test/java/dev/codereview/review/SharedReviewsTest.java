@@ -32,7 +32,7 @@ class SharedReviewsTest {
     private static final Key KEY = new Key(REF, "abc", Language.TURKISH);
     private static final ReviewResult RESULT = ReviewResult.sample(SamplePullRequest.create(REF), List.of(), null);
 
-    private final SharedReviews reviews = new SharedReviews();
+    private final SharedReviews reviews = new SharedReviews(1);
     private final ExecutorService users = Executors.newCachedThreadPool();
     private final AtomicInteger started = new AtomicInteger();
     private final CountDownLatch running = new CountDownLatch(1);
@@ -97,6 +97,50 @@ class SharedReviewsTest {
 
         assertThatThrownBy(first::get).hasRootCauseMessage("Bifrost did not accept the API key. Check it in Settings.");
         assertThat(other.get()).isSameAs(RESULT);
+    }
+
+    @Test
+    void tellsANewcomerTheTitleThatWasSentEarlier() throws Exception {
+        Future<ReviewResult> first = ask(progress -> { }, watcher -> {
+            watcher.progress().accept(Progress.reading("Add export"));
+            return work(watcher);
+        });
+        running.await();
+        ask(second::add, this::work);
+        waitForSecond();
+        finish.countDown();
+
+        first.get();
+        assertThat(second.get(0).title()).isEqualTo("Add export");
+        assertThat(second.get(0).step()).isEqualTo(Progress.Step.MODEL);
+    }
+
+    @Test
+    void letsOtherReviewsWaitForTheirTurnAndRefusesTooMany() throws Exception {
+        Future<ReviewResult> first = ask(progress -> { }, this::work);
+        running.await();
+        List<Future<ReviewResult>> waiting = new java.util.ArrayList<>();
+        for (int i = 0; i < 50; i++) {
+            waiting.add(ask(new Key(REF, "commit" + i, Language.TURKISH), second::add, this::work));
+        }
+        while (second.size() < 50) {
+            Thread.sleep(5);
+        }
+
+        assertThat(second).allMatch(progress -> progress.step() == Progress.Step.QUEUED);
+        assertThat(started).hasValue(1);
+        assertThatThrownBy(ask(new Key(REF, "one more", Language.TURKISH), progress -> { }, this::work)::get)
+                .hasMessageContaining("Too many reviews");
+        assertThat(waiting.remove(0).cancel(true)).isTrue();
+        finish.countDown();
+        first.get();
+        for (Future<ReviewResult> review : waiting) {
+            assertThat(review.get()).isSameAs(RESULT);
+        }
+    }
+
+    private Future<ReviewResult> ask(Key key, Consumer<Progress> progress, Function<Watcher, ReviewResult> work) {
+        return users.submit(() -> reviews.get(key, new Watcher(progress, result -> { }), work));
     }
 
     private Future<ReviewResult> ask(Consumer<Progress> progress,

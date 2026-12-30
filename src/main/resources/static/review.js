@@ -14,12 +14,33 @@
   const steps = [...waiting.querySelectorAll('li')];
   const parts = waiting.querySelector('.parts');
   const first = waiting.querySelector('.first');
+  const queued = waiting.querySelector('.queued');
   const time = waiting.querySelector('.time');
   const status = waiting.querySelector('[role="status"]');
   const result = document.getElementById('result');
   const SAMPLE = 'https://git.example.com/projects/SHOP/repos/orders/pull-requests/42';
+  const share = document.getElementById('share');
+  const HOME = share.dataset.home;
   let running = null;
   let clock;
+  // The short name of the review on the page, such as SHOP/orders/42. Empty when there is nothing to share.
+  let shared = '';
+
+  const shorten = link => {
+    let path;
+    try { path = decodeURI(new URL(link.trim()).pathname); } catch { return ''; }
+    const found = path.match(/^(?:.*)\/(projects|users)\/([\w.~-]+)\/repos\/([\w.~-]+)\/pull-requests\/(\d+)(?:\/|$)/);
+    return found ? `${found[1] === 'users' ? '~' : ''}${found[2]}/${found[3]}/${found[4]}` : '';
+  };
+
+  // The pull request that the page's own address names, on the user's own Bitbucket. Null when it names none.
+  const linked = () => {
+    const found = location.pathname.slice(HOME.length).match(/^([\w.~-]+)\/([\w.~-]+)\/(\d+)$/);
+    if (!found) return null;
+    const owner = found[1].startsWith('~') ? `users/${found[1].slice(1)}` : `projects/${found[1]}`;
+    const server = (readSettings().bitbucketUrl ?? '').trim().replace(/\/+$/, '');
+    return `${server}/${owner}/repos/${found[2]}/pull-requests/${found[3]}`;
+  };
 
   const show = view => {
     const busy = view === 'waiting';
@@ -28,6 +49,7 @@
     waiting.hidden = !busy;
     waiting.classList.remove('compact');
     clear.hidden = view === 'open';
+    share.hidden = view === 'open' || !shared;
     submit.disabled = busy;
     url.readOnly = busy;
     if (!busy) clearInterval(clock);
@@ -39,8 +61,8 @@
     url.setAttribute('aria-invalid', String(Boolean(message) && !canRetry));
   };
 
-  const startClock = () => {
-    const started = Date.now();
+  const startClock = (elapsed = 0) => {
+    const started = Date.now() - elapsed * 1000;
     const tick = () => {
       const seconds = Math.floor((Date.now() - started) / 1000);
       time.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -52,11 +74,15 @@
 
   const showProgress = progress => {
     if (progress.title) title.textContent = progress.title;
-    const now = steps.findIndex(step => step.dataset.step === (progress.step === 'DOWNLOAD' ? 'RELATED' : progress.step));
+    // Someone else started this review earlier.
+    if (progress.elapsed) startClock(progress.elapsed);
+    const shown = { DOWNLOAD: 'RELATED', QUEUED: 'READING' }[progress.step] ?? progress.step;
+    const now = steps.findIndex(step => step.dataset.step === shown);
     steps.forEach((step, index) => {
       step.className = index < now ? 'done' : index === now ? 'now' : '';
     });
     first.hidden = progress.step !== 'DOWNLOAD';
+    queued.hidden = progress.step !== 'QUEUED';
     parts.textContent = progress.parts > 1 ? texts.parts.replace('{0}', progress.done).replace('{1}', progress.parts) : '';
     const text = steps[now].textContent.trim();
     if (status.textContent !== text) status.textContent = text;
@@ -81,12 +107,16 @@
     }
   }
 
+  const shareLink = () => (share.dataset.address ? `${share.dataset.address}/` : location.origin + HOME) + shared;
+
   // Shows the saved review when there is one, unless the user wants a new one.
   const review = async (again = false, body = new URLSearchParams(new FormData(form))) => {
     if (again) body.set('again', 'true');
     running?.abort();
     const mine = running = new AbortController();
     let started = false;
+    shared = body.has('bitbucketUrl') ? shorten(body.get('url')) : '';
+    share.querySelector('.path').textContent = shareLink().replace(/^https?:\/\//, '');
     fail();
     result.replaceChildren();
     title.textContent = '';
@@ -94,8 +124,8 @@
     showProgress({ step: 'READING' });
     show('waiting');
     startClock();
-    // Makes the browser's back button return to the list.
-    if (!history.state?.review) history.pushState({ review: true }, '');
+    // Shows the short link in the address bar, and makes the browser's back button return to the list.
+    history[history.state?.review ? 'replaceState' : 'pushState']({ review: true }, '', HOME + shared);
     try {
       const response = await fetch(form.action, { method: 'POST', body, signal: mine.signal });
       if (!response.ok) throw new Error(response.status);
@@ -116,6 +146,7 @@
         if (message.error) {
           // A wrong link fails before the review starts. Trying the same link again would not help.
           show(started ? 'failure' : 'open');
+          if (!started) history.replaceState(null, '', HOME);
           fail(message.error, started);
           return;
         }
@@ -134,6 +165,8 @@
   const reset = () => {
     running?.abort();
     running = null;
+    shared = '';
+    if (history.state?.review) history.replaceState(null, '', HOME);
     form.reset();
     fail();
     result.replaceChildren();
@@ -159,7 +192,42 @@
     if (history.state?.review) history.back();
     else reset();
   });
-  window.addEventListener('popstate', reset);
-  // After a reload the page starts with the list again.
-  history.replaceState(null, '');
+  const shareButton = share.querySelector('button');
+  const shareText = shareButton.textContent;
+  shareButton.addEventListener('click', async () => {
+    try {
+      await copyText(shareLink());
+      shareButton.textContent = shareButton.dataset.copied;
+    } catch {
+      shareButton.textContent = texts.copyFailed;
+    }
+    shareButton.focus();
+    setTimeout(() => { shareButton.textContent = shareText; }, 2000);
+  });
+
+  const openLink = link => {
+    url.value = link;
+    review();
+  };
+  window.addEventListener('popstate', () => {
+    if (history.state?.review && linked() && !settingsMissing()) openLink(linked());
+    else reset();
+  });
+  // Opens the review of a shared link, once the other scripts are ready and the settings are filled in.
+  document.addEventListener('DOMContentLoaded', () => {
+    if (!linked()) {
+      history.replaceState(null, '', HOME);
+      return;
+    }
+    const start = () => {
+      if (settingsMissing()) return;
+      document.removeEventListener('settings-changed', start);
+      const link = linked();
+      // Puts the list behind the review, for the back button and Clear.
+      if (!history.state?.review) history.replaceState(null, '', HOME);
+      openLink(link);
+    };
+    document.addEventListener('settings-changed', start);
+    start();
+  });
 })();

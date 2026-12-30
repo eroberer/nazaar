@@ -102,6 +102,9 @@ select { padding: 7px 10px; font: inherit; color: inherit; background: var(--pag
 .more > p { white-space: pre-line; }
 .notice { margin-top: 12px; font-size: .875rem; color: var(--muted); }
 
+#share { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 20px; margin-top: 10px; font-size: .875rem;
+  color: var(--muted); }
+
 .failure:not(:has(.error:empty)) { display: flex; align-items: center; justify-content: space-between; gap: 20px;
   margin-top: 14px; }
 .failure .error { margin: 0; }
@@ -121,7 +124,7 @@ select { padding: 7px 10px; font: inherit; color: inherit; background: var(--pag
 #waiting li.done::before { background: var(--edge); }
 #waiting li.now { font-weight: 500; color: var(--text); }
 #waiting li.now::before { background: var(--accent); border-color: var(--accent); }
-.parts, .first { font-weight: 400; color: var(--muted); }
+.parts, .first, .queued { font-weight: 400; color: var(--muted); }
 .time { font-variant-numeric: tabular-nums; }
 #result h2:focus { outline: none; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

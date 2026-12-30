@@ -109,6 +109,10 @@
       <button class="outline" type="submit" hidden="hidden" th:text="#{form.retry}">Try again</button>
     </div>
   </form>
+  <p id="share" hidden="hidden" th:data-home="@{/}" th:data-address="${shareAddress}">
+    <span class="path"></span>
+    <button class="link" type="button" aria-live="polite" th:data-copied="#{share.copied}" th:text="#{share}">Share</button>
+  </p>
 
   <section id="open" aria-live="polite" th:data-address="@{/pull-requests}">
     <div class="hint" hidden="hidden">
@@ -123,7 +127,7 @@
     <h2></h2>
     <div class="bar"></div>
     <ol>
-      <li data-step="READING" th:text="#{waiting.reading}">Reading the pull request</li>
+      <li data-step="READING">[[#{waiting.reading}]] <span class="queued" hidden="hidden" th:text="#{waiting.queued}">Waiting</span></li>
       <li data-step="RELATED">[[#{waiting.related}]] <span class="first" hidden="hidden" th:text="#{waiting.download}">Downloading</span></li>
       <li data-step="MODEL">[[#{waiting.model}]] <span class="parts"></span></li>
       <li data-step="CHECK" th:if="${checkFindings}" th:text="#{waiting.check}">Checking the findings</li>
