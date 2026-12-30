@@ -207,6 +207,9 @@
 
   const openLink = link => {
     url.value = link;
+    // The field has the focus, and would show the end of the link otherwise.
+    url.setSelectionRange(0, 0);
+    url.scrollLeft = 0;
     review();
   };
   window.addEventListener('popstate', () => {
