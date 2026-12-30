@@ -96,8 +96,9 @@ If Nazaar says that the secure connection failed, Java may not trust your compan
 with `java "-Djavax.net.ssl.trustStoreType=Windows-ROOT" -jar nazaar.jar` to use the certificates that
 Windows trusts. Elsewhere, add the certificate to a Java trust store.
 
-The first screen then lists the open pull requests of the last seven days that involve you, about ten at a time. Press
-**Review** next to one, or paste a link. Older ones are not listed, but you can still review them by their link. The list belongs to the owner of the token, so it may stay empty with a project or repository token,
+The first screen then lists the open pull requests that involve you and were opened or updated in the last seven days,
+ten at a time. Press **Review** next to one, or paste a link. Older ones are not listed, but you can still review them by
+their link. The list belongs to the owner of the token, so it may stay empty with a project or repository token,
 which belongs to no person. Pasting a link still works then.
 
 ## Connect Bifrost

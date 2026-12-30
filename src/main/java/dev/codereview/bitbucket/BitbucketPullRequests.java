@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,7 +58,8 @@ public class BitbucketPullRequests {
     private static final int FILES_PER_PAGE = 1000;
     private static final int MAX_FILE_PAGES = 50;
     private static final int LISTED_PER_PAGE = 10;
-    private static final int MAX_LISTED_PAGES = 20;
+    private static final int READ_PER_PAGE = 100;
+    private static final int MAX_READ_PAGES = 20;
     private static final Duration LISTED_AGE = Duration.ofDays(7);
     private static final int PARALLEL_REQUESTS = 8;
     private static final Duration MAX_WAIT = Duration.ofMinutes(3);
@@ -214,36 +216,39 @@ public class BitbucketPullRequests {
     }
 
     /**
-     * Finds the open pull requests of the last week that involve the owner of the token, the newest first, about ten at a
-     * time.
+     * Finds the open pull requests that involve the owner of the token and were opened or updated in the last week, the
+     * latest change first, ten at a time.
+     *
+     * @param start how many of them to skip
      */
     public OpenPullRequests listOpen(int start, ConnectionSettings settings) {
         String server = PullRequestRef.normalizeServer(settings.bitbucketUrl());
         BitbucketClient client = new BitbucketClient(server, settings);
         long oldest = Instant.now().minus(LISTED_AGE).toEpochMilli();
-        List<OpenPullRequest> open = new ArrayList<>();
-        Integer next = start;
-        for (int pages = 0; next != null && open.size() < LISTED_PER_PAGE && pages < MAX_LISTED_PAGES; pages++) {
+        List<PullRequestAnswer> recent = new ArrayList<>();
+        Integer next = 0;
+        // Reads all pages, because an old pull request that changed today can be on the last one.
+        for (int pages = 0; next != null && pages < MAX_READ_PAGES; pages++) {
             PullRequestPage page = client.getJson(client.openPullRequests()
-                    .queryParam("order", "NEWEST").queryParam("start", next).queryParam("limit", LISTED_PER_PAGE),
+                    .queryParam("order", "NEWEST").queryParam("start", next).queryParam("limit", READ_PER_PAGE),
                     PullRequestPage.class);
             if (page.values() == null) {
                 throw new ReviewException(Text.of("error.bitbucket.other"));
             }
-            page.values().stream().filter(answer -> answer.createdDate() >= oldest)
-                    .forEach(answer -> open.add(listed(server, answer)));
-            // Whether Bitbucket sorts by the day of opening or of the last change, only older ones can follow such a one.
-            boolean onlyOlderFollow = page.values().stream()
-                    .anyMatch(answer -> Math.max(answer.createdDate(), answer.updatedDate()) < oldest);
-            next = page.isLastPage() || onlyOlderFollow ? null : page.nextPageStart();
+            page.values().stream().filter(answer -> answer.lastChange() >= oldest).forEach(recent::add);
+            next = page.isLastPage() ? null : page.nextPageStart();
         }
-        return new OpenPullRequests(open, next);
+        List<OpenPullRequest> open = recent.stream()
+                .sorted(Comparator.comparingLong(PullRequestAnswer::lastChange).reversed())
+                .skip(Math.max(0, start)).limit(LISTED_PER_PAGE).map(answer -> listed(server, answer)).toList();
+        int end = Math.max(0, start) + open.size();
+        return new OpenPullRequests(open, end < recent.size() && !open.isEmpty() ? end : null);
     }
 
     private static OpenPullRequest listed(String server, PullRequestAnswer answer) {
         Repository target = answer.toRef().repository();
         return new OpenPullRequest(new PullRequestRef(server, target.project().key(), target.slug(), answer.id()),
-                answer.title(), answer.authorName(), Instant.ofEpochMilli(answer.createdDate()),
+                answer.title(), answer.authorName(), Instant.ofEpochMilli(answer.lastChange()),
                 answer.fromRef() == null ? null : answer.fromRef().latestCommit());
     }
 

@@ -1,7 +1,7 @@
 <th:block xmlns:th="http://www.thymeleaf.org">
   <p class="error" th:if="${error}" th:text="${error.in(#locale)}">Error</p>
   <th:block th:if="${open}">
-    <h2 th:text="#{open}">Open pull requests from the last week</h2>
+    <h2 th:text="#{open}">Open pull requests, new or updated in the last week</h2>
     <p class="muted" th:if="${open.values.isEmpty()}" th:text="#{open.none}">No open pull requests.</p>
     <ul>
       <li th:each="item : ${open.values}">
@@ -10,7 +10,7 @@
              th:title="|${item.ref.projectKey}/${item.ref.repository} #${item.ref.id}|">Title</a>
           <p class="meta">
             <span th:text="${item.author} ?: #{result.author.unknown}">Author</span>
-            <time th:datetime="${item.created}" th:text="${item.created}">1 Jan 2026, 10:00</time>
+            <span><th:block th:text="#{open.updated}">Updated:</th:block> <time th:datetime="${item.updated}" th:text="${item.updated}">1 Jan 2026, 10:00</time></span>
             <span th:if="${mark}" th:classappend="${mark.name() == 'NEW_COMMITS'} ? 'outdated' : 'reviewed'"
                   th:text="${mark.label().in(#locale)}">Reviewed</span>
           </p>

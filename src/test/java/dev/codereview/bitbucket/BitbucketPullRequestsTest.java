@@ -9,7 +9,6 @@ import com.sun.net.httpserver.HttpServer;
 import dev.codereview.ConnectionSettings;
 import dev.codereview.ReviewException;
 import dev.codereview.Text;
-import dev.codereview.pullrequest.OpenPullRequest;
 import dev.codereview.pullrequest.OpenPullRequests;
 import dev.codereview.pullrequest.PullRequest;
 import dev.codereview.pullrequest.PullRequest.Change;
@@ -171,41 +170,42 @@ class BitbucketPullRequestsTest {
     }
 
     @Test
-    void listsOpenPullRequestsWithTheNewestFirst() {
+    void listsOpenPullRequestsWithTheLatestChangeFirst() {
         long now = System.currentTimeMillis();
-        String more = IntStream.rangeClosed(3, 10).mapToObj(id -> listed(id, "SHOP", now - 2_000, 0))
+        String more = IntStream.rangeClosed(3, 12).mapToObj(id -> listed(id, "SHOP", now - id * 1_000L, 0))
                 .collect(Collectors.joining(","));
-        page(0, 12, listed(2, "~ayse", now, now), listed(1, "SHOP", now - 1_000, 0), more);
-        page(12, null);
+        page(0, null, listed(1, "SHOP", now - 1_000, 0), listed(2, "~ayse", now, now), more);
+        BitbucketPullRequests bitbucket = new BitbucketPullRequests(SKIP, cache, git);
 
-        OpenPullRequests page = new BitbucketPullRequests(SKIP, cache, git).listOpen(0, settings(address));
-        List<OpenPullRequest> open = page.values();
+        OpenPullRequests first = bitbucket.listOpen(0, settings(address));
+        OpenPullRequests second = bitbucket.listOpen(10, settings(address));
 
-        assertThat(open).hasSize(10).extracting(item -> item.ref().url()).startsWith(
+        assertThat(first.values()).hasSize(10).extracting(item -> item.ref().url()).startsWith(
                 address + "/users/ayse/repos/orders/pull-requests/2",
                 address + "/projects/SHOP/repos/orders/pull-requests/1");
-        assertThat(open.get(0).created()).isEqualTo(Instant.ofEpochMilli(now));
-        assertThat(page.next()).isEqualTo(12);
-        assertThat(new BitbucketPullRequests(SKIP, cache, git).listOpen(12, settings(address)).next()).isNull();
+        assertThat(first.values().get(0).updated()).isEqualTo(Instant.ofEpochMilli(now));
+        assertThat(first.next()).isEqualTo(10);
+        assertThat(second.values()).extracting(item -> item.ref().id()).containsExactly(11L, 12L);
+        assertThat(second.next()).isNull();
+        assertThat(bitbucket.listOpen(50, settings(address)).next()).isNull();
     }
 
     @Test
-    void leavesOutPullRequestsOpenedMoreThanAWeekAgo() {
+    void listsAnOldPullRequestOnlyWhenItChangedInTheLastWeek() {
         long now = System.currentTimeMillis();
         long day = Duration.ofDays(1).toMillis();
-        // Sorted by the last change: an old one that changed today comes before a newer one.
-        page(0, 10, listed(1, "SHOP", now - 30 * day, now), listed(2, "SHOP", now - 8 * day, now - day));
-        page(10, 20, listed(3, "SHOP", now - 6 * day, now - 5 * day), listed(4, "SHOP", now - 9 * day, now - 8 * day));
+        // Sorted by the day of opening, so the old one that changed today comes after one to leave out.
+        page(0, 100, listed(1, "SHOP", now - 6 * day, now - 5 * day), listed(2, "SHOP", now - 9 * day, now - 8 * day));
+        page(100, null, listed(3, "SHOP", now - 30 * day, now), listed(4, "SHOP", now - 40 * day, 0));
 
         OpenPullRequests page = new BitbucketPullRequests(SKIP, cache, git).listOpen(0, settings(address));
 
-        assertThat(page.values()).extracting(item -> item.ref().id()).containsExactly(3L);
-        assertThat(page.next()).as("only older ones follow").isNull();
-        assertThat(requests).hasSize(2);
+        assertThat(page.values()).extracting(item -> item.ref().id()).containsExactly(3L, 1L);
+        assertThat(page.next()).isNull();
     }
 
     private void page(int start, Integer next, String... values) {
-        answers.put("/bitbucket/rest/api/1.0/dashboard/pull-requests?state=OPEN&order=NEWEST&start=" + start + "&limit=10",
+        answers.put("/bitbucket/rest/api/1.0/dashboard/pull-requests?state=OPEN&order=NEWEST&start=" + start + "&limit=100",
                 "{\"values\": [" + String.join(",", values) + "], \"isLastPage\": " + (next == null)
                         + ", \"nextPageStart\": " + next + "}");
     }

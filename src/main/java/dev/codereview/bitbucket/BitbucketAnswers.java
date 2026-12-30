@@ -12,6 +12,11 @@ final class BitbucketAnswers {
     record PullRequestAnswer(long id, String title, String description, long createdDate, long updatedDate,
                              Participant author, Ref fromRef, Ref toRef) {
 
+        /** When it was opened or last changed. */
+        long lastChange() {
+            return Math.max(createdDate, updatedDate);
+        }
+
         String authorName() {
             return author == null || author.user() == null ? null : author.user().displayName();
         }
