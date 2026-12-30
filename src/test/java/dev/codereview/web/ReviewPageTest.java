@@ -12,6 +12,7 @@ import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -97,6 +98,13 @@ class ReviewPageTest {
     void blocksReviewsStartedByOtherSites() throws Exception {
         mvc.perform(post("/review").header("Sec-Fetch-Site", "cross-site").param("url", LINK))
                 .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"http://10.0.0.5:8080, 200", "http://evil.example.com, 403", "http://10.0.0.5:9090, 403", "null, 403"})
+    void blocksOtherSitesOnAPlainNetworkAddressToo(String origin, int expected) throws Exception {
+        mvc.perform(post("/review").header("Host", "10.0.0.5:8080").header("Origin", origin).param("url", LINK))
+                .andExpect(status().is(expected));
     }
 
     @Test

@@ -6,9 +6,9 @@ spring:
     fallback-to-system-locale: false
     always-use-message-format: true
 server:
-  # Reachable only from this computer. Set to 0.0.0.0 to open it to your network.
-  address: 127.0.0.1
-  port: 8080
+  # Reachable from your network, at the address of this computer. Set to 127.0.0.1 to allow only this computer.
+  address: 0.0.0.0
+  port: 6297
 app:
   # The name shown on the page and in the browser tab.
   name: Nazaar

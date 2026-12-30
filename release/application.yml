@@ -1,9 +1,9 @@
 # Nazaar reads this file when it is in the folder you start it from. Restart Nazaar after a change.
 # Tokens and API keys do not belong here. Enter them in Settings on the page.
 server:
-  # Reachable only from this computer.
-  address: 127.0.0.1
-  port: 8080
+  # Reachable from your network, at the address of this computer. Set to 127.0.0.1 to allow only this computer.
+  address: 0.0.0.0
+  port: 6297
 app:
   # Fills in Settings on the page, so you only enter the token and the key there.
   defaults:

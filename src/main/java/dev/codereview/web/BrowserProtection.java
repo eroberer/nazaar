@@ -23,12 +23,20 @@ class BrowserProtection extends OncePerRequestFilter {
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("Referrer-Policy", "no-referrer");
 
-        String site = request.getHeader("Sec-Fetch-Site");
-        boolean otherSite = site != null && !site.equals("same-origin") && !site.equals("none");
-        if (request.getMethod().equals("POST") && otherSite) {
+        if (request.getMethod().equals("POST") && isFromOtherSite(request)) {
             response.sendError(HttpServletResponse.SC_FORBIDDEN);
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    private static boolean isFromOtherSite(HttpServletRequest request) {
+        String site = request.getHeader("Sec-Fetch-Site");
+        if (site != null) {
+            return !site.equals("same-origin") && !site.equals("none");
+        }
+        // Browsers leave that header out when the page was opened over plain HTTP from another computer.
+        String origin = request.getHeader("Origin");
+        return origin != null && !origin.replaceFirst("^https?://", "").equalsIgnoreCase(request.getHeader("Host"));
     }
 }

@@ -52,7 +52,7 @@ There is no installer: Nazaar is one folder that you unpack and start.
    java -jar nazaar.jar
    ```
 
-4. **Open** http://localhost:8080 in your browser. Settings opens by itself until everything needed is filled in. To look
+4. **Open** http://localhost:6297 in your browser. Settings opens by itself until everything needed is filled in. To look
    around first, close it and choose the sample review, which needs no settings.
 5. **Connect it.** Enter your Bitbucket address and access token, and your Bifrost address, API key and model. The next
    two sections explain where they come from.
@@ -63,12 +63,13 @@ To stop Nazaar, press `Ctrl+C` in the terminal.
 
 To fill in the addresses and the model for everyone who uses this copy, enter them in `application.yml` in the unpacked
 folder. Leave tokens and keys out of this file. It is read from the folder you start Nazaar from. Restart Nazaar after
-changing it. If port 8080 is taken, change `server.port` there.
+changing it. If port 6297 is taken, change `server.port` there.
 
 ### Update or remove
 
-To update, download the new version and replace only `nazaar.jar`. Keep your `application.yml`. To remove Nazaar, press
-**Clear all** in Settings, stop it and delete the folder.
+To update, download the new version and replace only `nazaar.jar`. Keep your `application.yml`. It keeps its own address
+and port, so compare it with the new one. When the address or port changes, the browser asks for the settings again. To
+remove Nazaar, press **Clear all** in Settings, stop it and delete the folder.
 
 ### Run it from the source code
 
@@ -194,8 +195,8 @@ runs Nazaar.
 
 ## Before you share it with others
 
-Nazaar is reachable only from your own computer. To open it to your network, change `server.address` in
-`application.yml`, and first:
+Anyone on your network can open Nazaar at `http://<address of your computer>:6297`, unless a firewall blocks it. To
+allow only your own computer, set `server.address` to `127.0.0.1` in `application.yml`. Before others use it:
 
 - Put it behind HTTPS. Otherwise tokens cross the network unprotected.
 - Keep the address the same. The browser saves the settings for one address only.
