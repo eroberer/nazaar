@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nazaar</title>
+<meta name="description" content="AI code review for pull requests on your own Bitbucket server, with the LLM your company already runs.">
+<meta name="author" content="Fatih Şimşek">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://eroberer.github.io/nazaar/">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://eroberer.github.io/nazaar/">
+<meta property="og:title" content="Nazaar">
+<meta property="og:description" content="AI code review for pull requests on your own Bitbucket server, with the LLM your company already runs.">
+<meta property="og:image" content="https://eroberer.github.io/nazaar/result.png">
+<script>
+// Runs before the page is drawn, so the wrong theme or language never flashes.
+(() => {
+  const saved = key => { try { return localStorage.getItem(key); } catch { return null; } };
+  const root = document.documentElement;
+  const theme = saved('nazaar-theme');
+  if (theme) root.dataset.theme = theme;
+  root.lang = saved('nazaar-language') ?? (navigator.language.startsWith('tr') ? 'tr' : 'en');
+})();
+</script>
+<style>
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("fonts/source-serif-4-latin-ext.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+  unicode-range: U+20, U+A0, U+100-12B, U+12E-130, U+134-151, U+154-165, U+168-17F, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1CD-1DC, U+1E6-1E7, U+1F8-1F9, U+218-21B, U+237, U+251, U+259, U+261, U+2B0, U+2B2-2B3, U+2B7-2B8, U+2BC, U+2BE-2BF, U+2C7-2CC, U+2DD, U+2E1-2E3, U+300-301, U+303-304, U+308-309, U+323, U+329, U+1D43, U+1D47-1D49, U+1D4D, U+1D4F-1D50, U+1D52, U+1D56-1D58, U+1D5B, U+1D9C, U+1DA0, U+1DBB, U+1E0C-1E0F, U+1E20-1E21, U+1E24-1E25, U+1E2A-1E2B, U+1E36-1E3B, U+1E3E-1E3F, U+1E42-1E49, U+1E5A-1E63, U+1E6C-1E6F, U+1E80-1E85, U+1E8E-1E8F, U+1E92-1E93, U+1E97, U+1E9E, U+1EF2-1EF9, U+2020, U+20A1, U+20A4, U+20A6-20A7, U+20A9, U+20AB, U+20AE, U+20B1-20B2, U+20B4-20B5, U+20B8-20BA, U+20BD, U+20BF, U+2113;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("fonts/source-serif-4-latin.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+  unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+1D5-1D8, U+1DB-1DC, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-304, U+308-309, U+323, U+329, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+}
+
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#faf6ec, #1a1b1d);
+  --soft: light-dark(#ebedea, #25282b);
+  --text: light-dark(#252a30, #eae9e6);
+  --muted: light-dark(#5c6670, #a8aeb4);
+  --line: light-dark(#dfdfd8, #35393d);
+  --edge: light-dark(#84909b, #77818b);
+  --accent: light-dark(#48677f, #9fbace);
+  --critical: light-dark(#a52c1a, #f5938a);
+  --regression: light-dark(#85560a, #dfb26a);
+  --performance: light-dark(#6b4687, #c9aee6);
+  --best-practice: light-dark(#3f6638, #a3c79a);
+}
+[data-theme="light"] { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+html[lang="en"] [lang="tr"], html[lang="tr"] [lang="en"] { display: none; }
+body { margin: 0; background: var(--page); color: var(--text);
+  font: 17px/1.55 "Source Serif 4", Georgia, serif; -webkit-font-smoothing: antialiased; }
+main, footer { max-width: 760px; margin: 0 auto; padding: 0 24px; }
+main { padding-top: clamp(96px, 14vh, 160px); }
+h1 { display: flex; align-items: center; gap: .35em; margin: 0 0 28px; font-size: 2.75rem; font-weight: 500;
+  letter-spacing: -.02em; line-height: 1.2; }
+h1 svg { width: 1.1em; height: 1.1em; flex: none; }
+h2 { margin: 88px 0 6px; font-size: 1.875rem; font-weight: 500; letter-spacing: -.02em; line-height: 1.25; }
+h3 { margin: 18px 0 6px; font-size: .8125rem; font-weight: 500; color: var(--muted); }
+p { margin: 0; }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+a { color: inherit; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+a:hover { text-decoration-color: currentColor; }
+button { font: inherit; cursor: pointer; }
+:is(button, a, summary, pre):focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+.lead { font-size: 1.375rem; line-height: 1.4; text-wrap: balance; }
+.muted { color: var(--muted); }
+.lead + .muted { margin-top: 12px; max-width: 36em; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 28px; }
+.primary { padding: 8px 20px; font-weight: 500; color: var(--page); background: var(--accent); border-radius: 8px;
+  text-decoration: none; }
+.primary:hover { opacity: .88; }
+.tools { position: absolute; top: 20px; right: 20px; display: flex; gap: 4px; }
+.icon { min-width: 44px; height: 44px; padding: 11px; font-size: .9375rem; line-height: 22px; color: var(--muted);
+  background: none; border: 0; border-radius: 22px; }
+.icon:hover { color: var(--text); background: var(--soft); }
+.icon svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6;
+  stroke-linecap: round; stroke-linejoin: round; }
+.findings { margin-top: 24px; border-bottom: 1px solid var(--line); }
+.findings li { border-top: 1px solid var(--line); }
+.category { font-size: .875rem; font-weight: 500; }
+.critical { color: var(--critical); }
+.regression { color: var(--regression); }
+.performance { color: var(--performance); }
+.best-practice { color: var(--best-practice); }
+summary { display: grid; grid-template-columns: 112px 1fr 16px; gap: 16px; align-items: baseline; padding: 18px 0;
+  cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: ""; width: 7px; height: 7px; justify-self: center; align-self: center;
+  border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .15s; }
+details[open] > summary::after { transform: rotate(225deg); }
+summary:hover .comment { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+.text { min-width: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 20px; }
+.comment { font-weight: 500; }
+.location { font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
+.more { padding: 0 32px 26px 128px; }
+.more > p { color: var(--muted); }
+.more > .action { color: inherit; }
+pre { margin: 0; padding: 12px 14px; overflow-x: auto; background: var(--soft); border-radius: 8px;
+  font: .8125rem/1.6 ui-monospace, "Cascadia Code", Consolas, monospace; }
+pre code { font: inherit; }
+.more pre:not(.suggested) { color: var(--muted); }
+.steps { margin-top: 20px; }
+.steps li { position: relative; padding: 0 0 20px 28px; }
+.steps li::before { content: ""; position: absolute; left: 0; top: .55em; width: 9px; height: 9px;
+  background: var(--accent); border-radius: 50%; }
+.steps li:not(:last-child)::after { content: ""; position: absolute; left: 4px; top: calc(.55em + 15px); bottom: -.25em;
+  width: 1px; background: var(--line); }
+.steps strong, .facts strong { display: block; font-weight: 500; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 40px; margin-top: 24px; }
+.run { margin: 20px 0 14px; }
+footer { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 88px; padding-bottom: 56px; font-size: .875rem;
+  color: var(--muted); }
+@media (max-width: 600px) {
+  main { padding-top: 104px; }
+  main, footer { padding-left: 20px; padding-right: 20px; }
+  h2, footer { margin-top: 64px; }
+  summary { grid-template-columns: 1fr 16px; gap: 2px 12px; }
+  .category, .text { grid-column: 1; }
+  .text { flex-direction: column; }
+  summary::after { grid-column: 2; grid-row: 1 / span 2; }
+  .more { padding: 0 0 24px; }
+  .facts { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { summary::after { transition: none; } }
+</style>
+</head>
+<body>
+<div class="tools">
+  <button id="language" class="icon" type="button"><span lang="en"><span lang="tr-TR">Türkçe</span></span><span lang="tr"><span lang="en-US">English</span></span></button>
+  <button id="theme" class="icon" type="button" aria-label="Light / dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg></button>
+</div>
+<main>
+  <h1><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M33 5C48 4 60 15 60.5 30C61 46 50 59 34 59.5C17 60 4 50 3.5 34C3 18 16 6 33 5Z" fill="#7a9cb8"/><path d="M34.5 15.5C44 15 50.5 21.5 50.5 31C50.5 40.5 44 47.5 34 47.5C24.5 47.5 17.5 41 17.5 32C17.5 22.5 25 16 34.5 15.5Z" fill="#fffaf0"/><path d="M34.2 24.8C38.5 24.6 41.3 27.5 41.2 31.5C41.1 35.5 38 38.4 34 38.3C30 38.2 27.2 35.3 27.3 31.4C27.4 27.6 30.3 25 34.2 24.8Z" fill="#2b4257"/><circle cx="37.3" cy="28.6" r="1.9" fill="#fffaf0"/></svg>Nazaar</h1>
+  <p class="lead"><span lang="en">A second pair of eyes on every pull request.</span><span lang="tr">Her pull request’e bir çift göz daha.</span></p>
+  <p class="muted"><span lang="en">Paste a link from your company’s own Bitbucket server and get short findings that say what is wrong and what to do. The review comes from the LLM behind your company’s Bifrost gateway.</span><span lang="tr">Şirketinizin kendi Bitbucket sunucusundan bir bağlantı yapıştırın; neyin yanlış olduğunu ve ne yapılacağını söyleyen kısa bulgular alın. İncelemeyi, şirketinizin Bifrost gateway’i arkasındaki LLM yapar.</span></p>
+  <p class="actions"><a class="primary" href="https://github.com/eroberer/nazaar/releases/latest"><span lang="en">Download</span><span lang="tr">İndir</span></a><a href="https://github.com/eroberer/nazaar"><span lang="en">Source on GitHub</span><span lang="tr">GitHub’da kaynak kodu</span></a></p>
+
+  <h2><span lang="en">What a review looks like</span><span lang="tr">Bir inceleme nasıl görünür?</span></h2>
+  <p class="muted"><span lang="en">This is the sample built into the app. Open a finding.</span><span lang="tr">Bu, uygulamanın içindeki örnek inceleme. Bir bulguyu açın.</span></p>
+  <ul class="findings">
+      <li><details open>
+        <summary><span class="category critical"><span lang="en">Critical</span><span lang="tr">Kritik</span></span><span class="text"><span class="comment"><span lang="en">SQL injection through the order id.</span><span lang="tr">Sipariş id’si üzerinden SQL injection.</span></span> <span class="location">OrderService.java:3</span></span></summary>
+        <div class="more">
+          <p><span lang="en">The id comes from the web address and is joined into the SQL text. A crafted id can read other customers’ orders.</span><span lang="tr">id web adresinden geliyor ve SQL metnine ekleniyor. Özel hazırlanmış bir id ile başka müşterilerin siparişleri okunabilir.</span></p>
+          <h3><span lang="en">Now</span><span lang="tr">Şu anki kod</span></h3>
+          <pre tabindex="0"><code>String sql = "SELECT * FROM orders WHERE id = '" + id + "'";
+return jdbcTemplate.queryForObject(sql, orderMapper);</code></pre>
+          <h3><span lang="en">What to do?</span><span lang="tr">Ne yapmalı?</span></h3>
+          <p class="action"><span lang="en">Pass the id as a query parameter. Never join values into SQL text.</span><span lang="tr">id’yi sorgu parametresi olarak verin. Değerleri hiçbir zaman SQL metnine eklemeyin.</span></p>
+          <h3><span lang="en">Suggested</span><span lang="tr">Önerilen</span></h3>
+          <pre class="suggested" tabindex="0"><code>String sql = "SELECT * FROM orders WHERE id = ?";
+return jdbcTemplate.queryForObject(sql, orderMapper, id);</code></pre>
+        </div>
+      </details></li>
+      <li><details>
+        <summary><span class="category regression"><span lang="en">Regression</span><span lang="tr">Regresyon</span></span><span class="text"><span class="comment"><span lang="en">Shipped orders can now be cancelled.</span><span lang="tr">Kargoya verilmiş siparişler artık iptal edilebiliyor.</span></span> <span class="location">OrderService.java:8</span></span></summary>
+        <div class="more">
+          <p><span lang="en">This change removes the check that blocked cancelling an order after shipping. Callers that relied on the exception will now cancel the order without any warning.</span><span lang="tr">Bu değişiklik, kargoya verilen siparişin iptalini engelleyen kontrolü kaldırıyor. Exception’a güvenen kodlar artık siparişi hiçbir uyarı olmadan iptal edecek.</span></p>
+          <h3><span lang="en">Now</span><span lang="tr">Şu anki kod</span></h3>
+          <pre tabindex="0"><code>order.setStatus(Status.CANCELLED);</code></pre>
+          <h3><span lang="en">What to do?</span><span lang="tr">Ne yapmalı?</span></h3>
+          <p class="action"><span lang="en">Put the check back before the status changes, and add a test that tries to cancel a shipped order.</span><span lang="tr">Kontrolü durum değişmeden önceye geri ekleyin ve kargoya verilmiş bir siparişi iptal etmeyi deneyen bir test yazın.</span></p>
+          <h3><span lang="en">Suggested</span><span lang="tr">Önerilen</span></h3>
+          <pre class="suggested" tabindex="0"><code>if (order.isShipped()) {
+    throw new IllegalStateException("Order is already shipped");
+}
+order.setStatus(Status.CANCELLED);</code></pre>
+        </div>
+      </details></li>
+      <li><details>
+        <summary><span class="category performance"><span lang="en">Performance</span><span lang="tr">Performans</span></span><span class="text"><span class="comment"><span lang="en">Runs one database query per order.</span><span lang="tr">Her sipariş için ayrı bir veritabanı sorgusu çalışıyor.</span></span> <span class="location">OrderService.java:14</span></span></summary>
+        <div class="more">
+          <p><span lang="en">A list of 500 orders causes 500 separate queries. Load all customers in one query instead.</span><span lang="tr">500 siparişlik bir liste 500 ayrı sorguya yol açar. Bunun yerine tüm müşterileri tek sorguda yükleyin.</span></p>
+          <h3><span lang="en">Now</span><span lang="tr">Şu anki kod</span></h3>
+          <pre tabindex="0"><code>.map(order -&gt; customerRepository.load(order.getCustomerId()))</code></pre>
+          <h3><span lang="en">What to do?</span><span lang="tr">Ne yapmalı?</span></h3>
+          <p class="action"><span lang="en">Collect the customer ids first, then load all customers with one query.</span><span lang="tr">Önce müşteri id’lerini toplayın, sonra tüm müşterileri tek sorguyla yükleyin.</span></p>
+          <h3><span lang="en">Suggested</span><span lang="tr">Önerilen</span></h3>
+          <pre class="suggested" tabindex="0"><code>List&lt;Long&gt; ids = orders.stream().map(Order::getCustomerId).distinct().toList();
+return customerRepository.loadAll(ids);</code></pre>
+        </div>
+      </details></li>
+      <li><details>
+        <summary><span class="category best-practice"><span lang="en">Best practice</span><span lang="tr">Best practice</span></span><span class="text"><span class="comment"><span lang="en">Use the logger instead of System.out.</span><span lang="tr">System.out yerine logger kullanın.</span></span> <span class="location">OrderController.java:7</span></span></summary>
+        <div class="more">
+          <p><span lang="en">System.out skips the log level and format settings, so this line is hard to filter or turn off.</span><span lang="tr">System.out, log seviyesi ve biçim ayarlarını atlar. Bu yüzden bu satırı filtrelemek veya kapatmak zordur.</span></p>
+          <h3><span lang="en">Now</span><span lang="tr">Şu anki kod</span></h3>
+          <pre tabindex="0"><code>System.out.println("Loading order " + id);</code></pre>
+          <h3><span lang="en">What to do?</span><span lang="tr">Ne yapmalı?</span></h3>
+          <p class="action"><span lang="en">Replace this line with a log call at debug level.</span><span lang="tr">Bu satırın yerine debug seviyesinde bir log çağrısı kullanın.</span></p>
+          <h3><span lang="en">Suggested</span><span lang="tr">Önerilen</span></h3>
+          <pre class="suggested" tabindex="0"><code>log.debug("Loading order {}", id);</code></pre>
+        </div>
+      </details></li>
+  </ul>
+
+  <h2><span lang="en">How it works</span><span lang="tr">Nasıl çalışır?</span></h2>
+  <ol class="steps">
+    <li><strong><span lang="en">Reading the pull request</span><span lang="tr">Pull request okunuyor</span></strong><span class="muted"><span lang="en">The changed lines, the changed files in full, and your team’s rules from every SKILL.md in the repository.</span><span lang="tr">Değişen satırlar, değişen dosyaların tamamı ve repository’deki SKILL.md dosyalarından ekibinizin kuralları.</span></span></li>
+    <li><strong><span lang="en">Finding related classes</span><span lang="tr">İlgili sınıflar bulunuyor</span></strong><span class="muted"><span lang="en">Unchanged code that calls the change, because that is where regressions show up.</span><span lang="tr">Değişikliği çağıran ama kendisi değişmeyen kodlar. Regresyonlar orada ortaya çıkar.</span></span></li>
+    <li><strong><span lang="en">Asking your LLM</span><span lang="tr">LLM’inize soruluyor</span></strong><span class="muted"><span lang="en">Large pull requests are split into parts. Findings appear as they arrive.</span><span lang="tr">Büyük pull request’ler parçalara bölünür. Bulgular geldikçe görünür.</span></span></li>
+    <li><strong><span lang="en">Checking the findings</span><span lang="tr">Bulgular kontrol ediliyor</span></strong><span class="muted"><span lang="en">The model looks at its own findings again and removes the ones that turn out wrong.</span><span lang="tr">Model kendi bulgularına yeniden bakar ve yanlış çıkanları kaldırır.</span></span></li>
+  </ol>
+
+  <h2><span lang="en">Careful with your code</span><span lang="tr">Kodunuza dikkat eder</span></h2>
+  <ul class="facts">
+    <li><strong><span lang="en">Only reads</span><span lang="tr">Yalnızca okur</span></strong><span class="muted"><span lang="en">It never writes anything to Bitbucket. You copy the comments you agree with.</span><span lang="tr">Bitbucket’a hiçbir şey yazmaz. Katıldığınız yorumları siz kopyalarsınız.</span></span></li>
+    <li><strong><span lang="en">Runs on your computer</span><span lang="tr">Bilgisayarınızda çalışır</span></strong><span class="muted"><span lang="en">Code goes only to the Bifrost address you enter, and from there to the model you choose.</span><span lang="tr">Kod yalnızca girdiğiniz Bifrost adresine, oradan da seçtiğiniz modele gider.</span></span></li>
+    <li><strong><span lang="en">Keeps secrets out of the log</span><span lang="tr">Gizli bilgileri loglamaz</span></strong><span class="muted"><span lang="en">Your token and key are saved only in your browser. The app never logs them, and a test checks this.</span><span lang="tr">Token ve anahtarınız yalnızca tarayıcınızda saklanır. Uygulama bunları loglamaz; bunu bir test denetler.</span></span></li>
+    <li><strong><span lang="en">Follows your rules</span><span lang="tr">Kurallarınıza uyar</span></strong><span class="muted"><span lang="en">Rules come from the target branch, so a pull request cannot change the rules it is reviewed by.</span><span lang="tr">Kurallar hedef branch’ten okunur; bir pull request kendi incelendiği kuralları değiştiremez.</span></span></li>
+  </ul>
+
+  <h2><span lang="en">Try it</span><span lang="tr">Deneyin</span></h2>
+  <p class="muted"><span lang="en">You need Java 17 or newer. Unpack the download and run this in its folder:</span><span lang="tr">Java 17 veya daha yenisi gerekir. İndirdiğiniz dosyayı açın ve klasöründe şunu çalıştırın:</span></p>
+  <pre class="run" tabindex="0"><code>java -jar nazaar.jar</code></pre>
+  <p class="muted"><span lang="en">Then open <code>localhost:8080</code>. The sample review works without any settings. For your own pull requests you need Bitbucket Data Center and Bifrost.</span><span lang="tr">Sonra <code>localhost:8080</code> adresini açın. Örnek inceleme hiçbir ayar istemez. Kendi pull request’leriniz için Bitbucket Data Center ve Bifrost gerekir.</span> <a href="https://github.com/eroberer/nazaar#readme"><span lang="en">Read the guide</span><span lang="tr">Kılavuzu okuyun</span></a></p>
+</main>
+<footer><span><span lang="en">MIT licence</span><span lang="tr">MIT lisansı</span></span><a href="https://github.com/eroberer/nazaar">GitHub</a><a href="https://eroberer.github.io/">Fatih Şimşek</a></footer>
+<script>
+(() => {
+  const root = document.documentElement;
+  // Storage can be blocked by browser settings. The buttons then work for the current page only.
+  const save = (key, value) => { try { localStorage.setItem(key, value); } catch { /* not remembered */ } };
+  document.getElementById('theme').addEventListener('click', () => {
+    const now = root.dataset.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    root.dataset.theme = now === 'dark' ? 'light' : 'dark';
+    save('nazaar-theme', root.dataset.theme);
+  });
+  document.getElementById('language').addEventListener('click', () => {
+    root.lang = root.lang === 'tr' ? 'en' : 'tr';
+    save('nazaar-language', root.lang);
+  });
+})();
+</script>
+</body>
+</html>

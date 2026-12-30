@@ -39,7 +39,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir nazaar
-          cp -r target/nazaar.jar release/application.yml README.md LICENSE THIRD-PARTY-NOTICES.md licenses docs nazaar/
+          mkdir -p nazaar/docs
+          cp -r target/nazaar.jar release/application.yml README.md LICENSE THIRD-PARTY-NOTICES.md licenses nazaar/
+          cp docs/*.png nazaar/docs/
           zip -r "nazaar-$GITHUB_REF_NAME.zip" nazaar
           gh release create "$GITHUB_REF_NAME" "nazaar-$GITHUB_REF_NAME.zip" --title "Nazaar $GITHUB_REF_NAME" --generate-notes
