@@ -13,7 +13,7 @@ app:
   # The name shown on the page and in the browser tab.
   name: Nazaar
   # Shown at the bottom of the page. The same as in pom.xml.
-  version: "1.0.10"
+  version: "1.0.11"
   # Fills in Settings on the page. Tokens and keys are entered only there.
   defaults:
     bitbucket-url: ""
@@ -41,7 +41,8 @@ app:
     # 300000 is roughly 75000 to 100000 tokens. Lower it if the model has a smaller context window.
     # Skills may fill half of it. Raise it when the page says that skills were too long.
     max-request-length: 300000
-    # The most characters of related classes per request. Lower is faster, higher can find more regressions.
+    # The most characters of related classes that the model may open when it takes a second look at the changes.
+    # Lower is faster, higher can find more regressions.
     max-related-length: 80000
     # How many requests run at the same time. More is not always faster: try 1 if your LLM serves only one at a time.
     parallel-requests: 3

@@ -41,7 +41,8 @@ public record ReviewResult(PullRequest pullRequest, List<PullRequest.ProjectSkil
     }
 
     private static List<PullRequest.RelatedFile> withoutText(List<PullRequest.RelatedFile> files) {
-        return files.stream().map(file -> new PullRequest.RelatedFile(file.path(), file.reason(), "", Set.of())).toList();
+        return files.stream().map(file -> new PullRequest.RelatedFile(file.path(), file.reason(), "", Set.of(),
+                List.of(), false)).toList();
     }
 
     static ReviewResult sample(PullRequest pullRequest, List<Finding> findings, Overview overview) {
@@ -65,7 +66,7 @@ public record ReviewResult(PullRequest pullRequest, List<PullRequest.ProjectSkil
         return sample ? null : pullRequest.link(finding.file(), finding.line());
     }
 
-    /** The related files that were found but not used, because the request to the model has a size limit. */
+    /** The related files that the model did not open. It saw at most the lines that connect them to the change. */
     public List<PullRequest.RelatedFile> leftOut() {
         return pullRequest.related().stream().filter(file -> !related.contains(file)).toList();
     }

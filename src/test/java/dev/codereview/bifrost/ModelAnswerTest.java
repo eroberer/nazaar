@@ -61,15 +61,15 @@ class ModelAnswerTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "Looks good to me!", "{\"findings\": [{\"file\": ", "{\"result\": []}"})
     void reportsAnswersItCannotRead(String answer) {
-        assertThat(ModelAnswer.review(answer, PATHS, List.of())).isEmpty();
+        assertThat(ModelAnswer.review(answer, PATHS, PATHS, List.of())).isEmpty();
     }
 
     @Test
     void readsWhichFindingsAreWrong() {
-        assertThat(ModelAnswer.wrong("{\"wrong\": [{\"number\": 2, \"reason\": \"No.\"}, 3]}").orElseThrow())
+        assertThat(ModelAnswer.secondLook("{\"wrong\": [{\"number\": 2, \"reason\": \"No.\"}, 3]}", true, PATHS, List.of()).orElseThrow().wrong())
                 .containsOnlyKeys(2, 3).containsEntry(2, "No.").containsEntry(3, null);
-        assertThat(ModelAnswer.wrong("{\"wrong\": []}").orElseThrow()).isEmpty();
-        assertThat(ModelAnswer.wrong("All right.")).isEmpty();
+        assertThat(ModelAnswer.secondLook("{\"wrong\": []}", true, PATHS, List.of()).orElseThrow().wrong()).isEmpty();
+        assertThat(ModelAnswer.secondLook("All right.", true, PATHS, List.of())).isEmpty();
     }
 
     @Test
@@ -85,6 +85,6 @@ class ModelAnswerTest {
     }
 
     private static List<Finding> read(String answer) {
-        return ModelAnswer.review(answer, PATHS, List.of("logging")).orElseThrow().findings();
+        return ModelAnswer.review(answer, PATHS, PATHS, List.of("logging")).orElseThrow().findings();
     }
 }

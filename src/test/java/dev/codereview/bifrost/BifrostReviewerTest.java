@@ -101,7 +101,7 @@ class BifrostReviewerTest {
 
     @Test
     void splitsALargePullRequestAndLeavesNothingOut() {
-        ChangedFile large = file("Large.java", "@@ -0,0 +1,400 @@\n" + "+line of code\n".repeat(400), "x".repeat(5_000));
+        ChangedFile large = file("Large.java", "@@ -0,0 +1,400 @@\n" + "+line of code\n".repeat(400), "class Large {\n" + "    private int a;\n".repeat(1_000) + "}\n");
 
         review(3_000, address, large, file("Small.java", "@@ -1,0 +1,1 @@\n+small\n", null));
 
@@ -113,18 +113,79 @@ class BifrostReviewerTest {
     }
 
     @Test
-    void sendsRelatedFilesOnlyWithTheChangesTheyBelongTo() {
-        RelatedFile first = new RelatedFile("First.java", Text.of("related.uses", "A"), "first text", Set.of("A.java"));
-        RelatedFile huge = new RelatedFile("Huge.java", Text.of("related.uses", "A"), "x".repeat(60_000), Set.of("A.java"));
-        RelatedFile other = new RelatedFile("Other.java", Text.of("related.uses", "Z"), "other text", Set.of("Z.java"));
-        related = List.of(huge, first, other);
+    void sendsOnlyTheLinesOfRelatedFilesWhenNothingIsSuspicious() {
+        related = List.of(relatedFile("First.java", "A.java", "first text", false),
+                relatedFile("Other.java", "Z.java", "other text", false));
 
-        BifrostReviewer.Review review = new BifrostReviewer(60_000, 20_000, 3, Duration.ofSeconds(20), check, RETRY_WAITS)
-                .review(pullRequest(small("A.java")), List.of(), Language.TURKISH, settings(address), warnings, progress::add, soFar::add);
+        BifrostReviewer.Review review = reviewAll(small("A.java"));
 
-        assertThat(review.related()).containsExactly(first);
-        assertThat(message(0, 1)).contains("not changed: First.java (Uses A)", "first text")
-                .doesNotContain("Huge.java", "other text");
+        assertThat(requests).hasSize(1);
+        assertThat(message(0, 1)).contains("- First.java (Uses A)\n    line 3: a.run();")
+                .doesNotContain("first text", "Other.java");
+        assertThat(review.related()).isEmpty();
+        assertThat(review.complete()).isTrue();
+    }
+
+    @Test
+    void opensTheFilesThatTheModelAsksFor() {
+        related = List.of(relatedFile("shop/First.java", "A.java", "first text", false),
+                relatedFile("shop/Second.java", "A.java", "second text", false));
+        model = question -> question.contains("=== Second look ===")
+                ? "{\"wrong\": [], \"findings\": [{\"file\": \"A.java\", \"line\": 1, \"comment\": \"Breaks First.\"}]}"
+                : "{\"findings\": [], \"lookAt\": [{\"file\": \"First.java\"}, {\"file\": \"Unknown.java\"}]}";
+
+        BifrostReviewer.Review review = reviewAll(small("A.java"), small("B.java"));
+
+        assertThat(requests).hasSize(2);
+        assertThat(message(1, 1)).contains("=== File: A.java", "first text")
+                .doesNotContain("=== File: B.java", "second text", "Check these findings");
+        assertThat(review.findings()).extracting(Finding::comment).containsExactly("Breaks First.");
+        assertThat(review.related()).extracting(RelatedFile::path).containsExactly("shop/First.java");
+        assertThat(review.complete()).isTrue();
+        assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    void opensFilesThatNoLongerFitWithoutBeingAsked() {
+        related = List.of(relatedFile("Huge.java", "A.java", "x".repeat(60_000), true),
+                relatedFile("Broken.java", "A.java", "broken text", true));
+
+        BifrostReviewer.Review review = reviewAll(small("A.java"));
+
+        assertThat(requests).hasSize(2);
+        assertThat(message(1, 1)).contains("broken text").doesNotContain("Huge.java");
+        assertThat(review.related()).extracting(RelatedFile::path).containsExactly("Broken.java");
+    }
+
+    @Test
+    void checksFindingsAndOpensFilesInTheSameRequest() {
+        check = true;
+        related = List.of(relatedFile("Broken.java", "A.java", "broken text", true));
+        model = question -> question.contains("Check these findings")
+                ? "{\"wrong\": [{\"number\": 1}], \"findings\": [{\"file\": \"A.java\", \"comment\": \"First.\"}, "
+                + "{\"file\": \"A.java\", \"comment\": \"Third.\"}]}" : TWO_FINDINGS;
+
+        BifrostReviewer.Review review = reviewAll(small("A.java"));
+
+        assertThat(requests).hasSize(2);
+        assertThat(review.findings()).extracting(Finding::comment).containsExactly("Second.", "Third.");
+        assertThat(review.removed()).hasSize(1);
+    }
+
+    @Test
+    void opensAWholeChangedFileWhenTheModelAsks() {
+        String content = "class A {\n" + "    // filler\n".repeat(500) + "    private int last;\n}\n";
+        model = question -> question.contains("=== Second look ===") ? NOTHING_FOUND
+                : "{\"findings\": [], \"lookAt\": [\"A.java\"]}";
+
+        reviewAll(file("A.java", "@@ -2,0 +2,1 @@\n+    // filler\n", content));
+
+        assertThat(message(0, 1)).contains("  502      private int last;").hasSizeLessThan(2_000);
+        assertThat(message(1, 1)).contains("The whole new file: A.java", content);
+    }
+
+    private static RelatedFile relatedFile(String path, String changed, String text, boolean atRisk) {
+        return new RelatedFile(path, Text.of("related.uses", "A"), text, Set.of(changed), List.of("line 3: a.run();"), atRisk);
     }
 
     private static final String CODES = "class ErrorCodes {\n    static final String LIMIT_EXCEEDED = \"E7\";\n}\n";
@@ -150,7 +211,7 @@ class BifrostReviewerTest {
 
     @Test
     void showsTheOtherChangedClassWhenThePullRequestIsSplit() {
-        String filler = "// filler\n".repeat(1_000);
+        String filler = "    private int filler;\n".repeat(420);
         ChangedFile codes = file(CODES_CHANGE.path(), CODES_CHANGE.diff(), CODES + filler);
         ChangedFile service = file(SERVICE_CHANGE.path(), SERVICE_CHANGE.diff(), SERVICE + filler);
         check = true;
@@ -162,9 +223,9 @@ class BifrostReviewerTest {
         List<String> questions = requests.stream().map(r -> r.path("messages").get(1).path("content").asString())
                 .filter(question -> question.contains("=== File: shop/ErrorCodes.java")).toList();
         assertThat(questions).hasSize(2).allSatisfy(question -> assertThat(question)
-                .doesNotContain("=== File: shop/OrderService.java").contains(USE,
-                        "Also changed, but reviewed separately: shop/OrderService.java",
-                        "    3 +        throw new ShopException(ErrorCodes.LIMIT_EXCEEDED);"));
+                .doesNotContain("=== File: shop/OrderService.java").contains(USE));
+        assertThat(questions.get(0)).contains("Also changed, but reviewed separately: shop/OrderService.java",
+                "    3 +        throw new ShopException(ErrorCodes.LIMIT_EXCEEDED);");
         assertThat(requests).allSatisfy(request -> assertThat(
                 request.path("messages").get(0).path("content").asString().length()
                         + request.path("messages").get(1).path("content").asString().length()).isLessThanOrEqualTo(30_000));
@@ -203,7 +264,7 @@ class BifrostReviewerTest {
             assertThat(removed.finding().comment()).isEqualTo("First.");
             assertThat(removed.reason()).isEqualTo("Already handled.");
         });
-        assertThat(message(1, 1)).startsWith(message(0, 1)).contains("\"number\":2", "Second.");
+        assertThat(message(1, 1)).contains("=== File: A.java", "\"number\":2", "Second.");
         assertThat(progress).containsExactly(Progress.waitingForModel(0, 1), Progress.checkingFindings(),
                 Progress.waitingForModel(1, 1));
         assertThat(soFar.get(0).findings()).hasSize(2).containsExactlyInAnyOrderElementsOf(soFar.get(0).unchecked());

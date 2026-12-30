@@ -1,6 +1,8 @@
 package dev.codereview.related;
 
+import dev.codereview.pullrequest.PullRequest.Change;
 import dev.codereview.pullrequest.PullRequest.ChangedFile;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -9,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * What one changed file offers to other code, and what its changed part uses. This reads names, not real syntax, so
@@ -18,11 +21,15 @@ import java.util.regex.Pattern;
  * @param supertypes the types it extends or implements; callers often know only these
  * @param methods    the methods with changed lines
  * @param fields     the fields, constants and enum values with changed lines
+ * @param broken     the methods, constructors and fields that are gone or are declared differently, so that code using
+ *                   them no longer fits; a constructor has the name of its type
+ * @param gone       whether the whole file is gone
  * @param used       the types that appear in or near the changed lines, with a weight
  * @param calls      the methods called in or near the changed lines
  */
 record ChangedCode(SourceFile file, Set<String> types, Set<String> supertypes, Set<String> methods,
-                   Set<Declaration> fields, Map<String, Integer> used, Set<String> calls) {
+                   Set<Declaration> fields, Set<String> broken, boolean gone, Map<String, Integer> used,
+                   Set<String> calls) {
 
     private static final int ON_CHANGED_LINE = 8;
     private static final int NEAR_CHANGED_LINE = 4;
@@ -58,8 +65,10 @@ record ChangedCode(SourceFile file, Set<String> types, Set<String> supertypes, S
                     .forEach(type -> used.merge(type, weight, Math::max));
             CALL.matcher(line).results().forEach(call -> calls.add(call.group(1)));
         }
-        return new ChangedCode(file, types, supertypes(text), methods(changed, text),
-                fields(changed, text), used, calls);
+        boolean gone = changed.change() == Change.DELETED
+                || changed.change() == Change.MOVED && file.packageName() == null;
+        return new ChangedCode(file, types, supertypes(text), methods(changed, text), fields(changed, text),
+                broken(changed, oldText, file.type()), gone, used, calls);
     }
 
     /**
@@ -76,8 +85,8 @@ record ChangedCode(SourceFile file, Set<String> types, Set<String> supertypes, S
                 methods.add(current);
             }
         }
-        return new ChangedCode(file, Set.of(file.type()), supertypes(file.text()), methods, Set.of(), Map.of(),
-                Set.of());
+        return new ChangedCode(file, Set.of(file.type()), supertypes(file.text()), methods, Set.of(), Set.of(),
+                false, Map.of(), Set.of());
     }
 
     /** Finds the changed methods and fields that another file uses. The file is known to mention the changed type. */
@@ -94,6 +103,63 @@ record ChangedCode(SourceFile file, Set<String> types, Set<String> supertypes, S
         }
         fields.stream().filter(field -> field.isUsedIn(user.text())).forEach(field -> found.add(field.name()));
         return found;
+    }
+
+    /** Whether a file that uses the given changed names of this type cannot stay as it is. */
+    boolean breaks(SourceFile user, Collection<String> usedNames) {
+        return gone || usedNames.stream().anyMatch(broken::contains) || types.stream().filter(broken::contains)
+                .anyMatch(type -> user.text().contains("new " + type + "(") || user.text().contains(type + "::new")
+                        || supertypes(user.text()).contains(type));
+    }
+
+    /**
+     * Compares the declarations before and after the change. Only those with a removed line count, because the target
+     * branch may have moved on in other places.
+     */
+    private static Set<String> broken(ChangedFile changed, String oldText, String type) {
+        Set<String> removed = changed.diff().lines().filter(line -> line.startsWith("-"))
+                .map(line -> line.substring(1)).collect(Collectors.toSet());
+        List<String> before = oldText != null ? oldText.lines().toList() : side(changed.diff(), "+");
+        List<String> after = changed.content() != null ? changed.content().lines().toList() : side(changed.diff(), "-");
+        Set<String> kept = Member.in(after, type).stream().map(Member::signature).collect(Collectors.toSet());
+        Set<String> broken = new LinkedHashSet<>();
+        for (Member member : Member.in(before, type)) {
+            if (!member.hidden() && member.head().stream().anyMatch(removed::contains)
+                    && !kept.contains(member.signature())) {
+                broken.add(member.name());
+            }
+        }
+        Set<String> keptFields = new HashSet<>();
+        fieldHeads(after, changed.path()).values().forEach(keptFields::addAll);
+        fieldHeads(removed, changed.path()).forEach((name, heads) -> {
+            if (!keptFields.containsAll(heads)) {
+                broken.add(name);
+            }
+        });
+        return broken;
+    }
+
+    /** The lines of a diff before or after the change, without those that start with the given sign. */
+    private static List<String> side(String diff, String without) {
+        return diff.lines().filter(line -> !line.startsWith("@@") && !line.startsWith(without))
+                .map(line -> line.isEmpty() ? line : line.substring(1)).toList();
+    }
+
+    /** How fields are declared, by name. The value does not count. */
+    private static Map<String, Set<String>> fieldHeads(Collection<String> lines, String path) {
+        boolean inEnum = lines.stream().anyMatch(line -> SourceFile.containsWord(line, "enum"));
+        Map<String, Set<String>> heads = new HashMap<>();
+        for (String line : lines) {
+            for (Declaration field : Declaration.in(line, path, inEnum)) {
+                if (field.kind() == Declaration.Kind.FIELD && !field.hidden()) {
+                    String head = line.substring(0, line.indexOf(field.name()));
+                    boolean list = head.contains(",") || head.contains("(");
+                    heads.computeIfAbsent(field.name(), name -> new HashSet<>())
+                            .add((list ? "" : head.replaceAll("\\s+", "")) + " " + field.name());
+                }
+            }
+        }
+        return heads;
     }
 
     private static Set<String> supertypes(String text) {
@@ -133,7 +199,7 @@ record ChangedCode(SourceFile file, Set<String> types, Set<String> supertypes, S
     }
 
     /** Whether a line inside a method uses a changed method or field, not declares one. */
-    private static boolean usesName(String line, String name) {
+    static boolean usesName(String line, String name) {
         return !name.equals(Declaration.method(line)) && !Declaration.isComment(line)
                 && new Declaration(name, Declaration.Kind.FIELD, false).isUsedIn(line);
     }

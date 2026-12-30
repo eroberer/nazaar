@@ -122,7 +122,7 @@ These values in `application.yml` control the requests:
 | Setting under `app.review` | Meaning |
 | --- | --- |
 | `max-request-length` | The most characters per request. The default, 300000, is roughly 75000 to 100000 tokens. A larger pull request is split. Lower it for a small model. |
-| `max-related-length` | The most characters of related classes per request. Lower is faster, higher can find more regressions. |
+| `max-related-length` | The most characters of related classes that the model may open for its second look. Lower is faster, higher can find more regressions. |
 | `parallel-requests` | How many requests run at the same time. Try 1 if your LLM serves only one at a time. |
 | `max-reviews` | How many pull requests are reviewed at the same time. More of them wait for their turn. |
 | `time-limit` | How long to wait for the model, for the whole review. |
@@ -191,7 +191,13 @@ Bitbucket, Bifrost or a proxy between them. If you set `logging.config` to your 
 
 ## What the model sees
 
-- The changed lines, and the changed files in full.
+Nazaar asks in two steps, so that a review stays short. The first request holds the changed lines, the methods around
+them, and only those lines of other classes that use the change. The model reports what it finds and names the files it
+wants to read. A second request follows only when there are findings to check or files to open. It holds those files and
+the changes they belong to. Classes that use a method, constructor or field that is gone or is declared differently now
+are opened even when the model does not ask.
+
+- The changed lines, the methods around them, and what else the changed files declare. The model can ask for a whole file.
 - Where the pull request uses the names it adds, such as a new constant that another changed class uses. When a large
   pull request is split, each request also gets the changes in the files that belong to it.
 - Related files that did not change: those that use the changed code, where regressions show up, and those that the
@@ -200,8 +206,8 @@ Bitbucket, Bifrost or a proxy between them. If you set `logging.config` to your 
   compile the code, so it can miss calls made through reflection, configuration, a longer chain or another repository.
 - The skills.
 
-A size limit applies, so the most relevant related files go first. The page lists which files were read and which were
-left out.
+A size limit applies, so the files that matter most go first. The page lists which files the model opened and which it
+did not read in full.
 
 ## Skills
 

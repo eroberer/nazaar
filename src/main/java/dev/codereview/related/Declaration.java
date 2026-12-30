@@ -15,7 +15,7 @@ record Declaration(String name, Kind kind, boolean hidden) {
 
     enum Kind { TYPE, METHOD, FIELD, MESSAGE }
 
-    private static final int MAX_LINE = 300;
+    static final int MAX_LINE = 300;
     private static final int UNMISTAKABLE_METHOD = 8;
     private static final Pattern TYPE = Pattern.compile("\\b(?:class|interface|enum|record)\\s+([A-Z]\\w*)");
     private static final Pattern METHOD = Pattern.compile(

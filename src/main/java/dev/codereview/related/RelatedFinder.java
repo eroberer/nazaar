@@ -29,6 +29,8 @@ public final class RelatedFinder {
     private static final int MAX_INDIRECT = 5;
     private static final int DIRECT_FIRST = 6;
     private static final int LINES_AROUND = 8;
+    private static final int MAX_USES = 4;
+    private static final int MAX_LINE = 160;
 
     private static final int USES_TYPE = 10;
     private static final int USES_SUPERTYPE = 6;
@@ -137,11 +139,11 @@ public final class RelatedFinder {
             return;
         }
         match.words.addAll(names);
-        for (String name : change.usedBy(match.file, names)) {
-            match.called.add(name);
-            score += USES_CHANGED_MEMBER;
-            match.words.add(name);
-        }
+        Set<String> called = change.usedBy(match.file, names);
+        match.called.addAll(called);
+        match.words.addAll(called);
+        score += USES_CHANGED_MEMBER * called.size();
+        match.atRisk |= change.breaks(match.file, called);
         match.add(match.file.isTest() ? score - TEST_PENALTY : score, change, names.iterator().next());
     }
 
@@ -154,6 +156,7 @@ public final class RelatedFinder {
         if (score > 0 && change.file().mentions(match.file.packageName(), type)) {
             match.words.add(type);
             match.words.addAll(change.calls());
+            match.declared.addAll(change.calls());
             match.add(score, change, change.file().type());
         }
     }
@@ -209,6 +212,9 @@ public final class RelatedFinder {
         private final Set<String> words = new LinkedHashSet<>();
         /** The changed methods and fields that the file uses. */
         private final Set<String> called = new LinkedHashSet<>();
+        /** The methods that the changed code calls, of which the file may declare some. */
+        private final Set<String> declared = new LinkedHashSet<>();
+        private boolean atRisk;
         /** The direct user that connects this file to the change; null when it uses the change itself. */
         private Match through;
         private int score;
@@ -229,7 +235,27 @@ public final class RelatedFinder {
             Text reason = through == null ? Text.of(relation, own)
                     : Text.of("related.indirect", own, String.join(", ", through.names));
             return new RelatedFile(file.path(), reason, excerpt(file.text(), words, maxLength),
-                    Set.copyOf(through == null ? changedPaths : through.changedPaths));
+                    Set.copyOf(through == null ? changedPaths : through.changedPaths), uses(),
+                    through == null && atRisk);
+        }
+
+        /** The few lines that show how the file and the change depend on each other. */
+        private List<String> uses() {
+            List<String> lines = file.text().lines().toList();
+            List<String> uses = new ArrayList<>();
+            for (int i = 0; i < lines.size() && uses.size() < MAX_USES; i++) {
+                String line = lines.get(i);
+                boolean matters = !called.isEmpty() ? called.stream().anyMatch(name -> ChangedCode.usesName(line, name))
+                        : !declared.isEmpty() ? declared.contains(String.valueOf(Declaration.method(line)))
+                        : names.stream().anyMatch(name -> SourceFile.containsWord(line, name));
+                if (matters && !line.startsWith("import ") && !line.startsWith("package ")
+                        && !Declaration.isComment(line)) {
+                    String code = line.strip();
+                    uses.add("line " + (i + 1) + ": "
+                            + (code.length() <= MAX_LINE ? code : code.substring(0, MAX_LINE) + "..."));
+                }
+            }
+            return uses;
         }
     }
 }

@@ -141,7 +141,7 @@ class SavedReviewsTest {
         PullRequest pullRequest = SamplePullRequest.create(REF);
         Finding finding = SampleFindings.create(Locale.ENGLISH).get(0);
         return new ReviewResult(pullRequest, List.of(new ProjectSkill("logging", "rules")),
-                List.of(new RelatedFile("A.java", Text.of("related.uses", "B"), "class A {}", Set.of("B.java"))),
+                List.of(new RelatedFile("A.java", Text.of("related.uses", "B"), "class A {}", Set.of("B.java"), List.of("line 1: b()"), true)),
                 SampleFindings.create(Locale.ENGLISH), Set.of(), List.of(new RemovedFinding(finding, null)), SampleFindings.overview(Locale.ENGLISH),
                 new ReviewTime(Duration.ofMillis(1500), Duration.ofSeconds(20)), false, true, List.of(Text.of("warning.related").then(Text.of("error.stopped"))), false,
                 null).toSave("company/model", TIME);

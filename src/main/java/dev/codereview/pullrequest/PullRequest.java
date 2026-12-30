@@ -83,8 +83,11 @@ public record PullRequest(PullRequestRef ref, String title, String description, 
      * @param reason       how it relates to the change, such as "Uses OrderService"
      * @param text         the file, or the parts that matter when it is long
      * @param changedPaths the changed files it relates to
+     * @param uses         the few lines that connect it to the change, with their numbers
+     * @param atRisk       whether it uses something that is gone or is declared differently now
      */
-    public record RelatedFile(String path, Text reason, String text, Set<String> changedPaths) {
+    public record RelatedFile(String path, Text reason, String text, Set<String> changedPaths, List<String> uses,
+                              boolean atRisk) {
     }
 
     public enum Change {

@@ -161,4 +161,37 @@ class RelatedFinderTest {
     private static String describe(RelatedFile file) {
         return SourceFile.of(file.path(), "").type() + " " + file.reason();
     }
+
+    @Test
+    void showsTheLinesThatUseTheChange() {
+        add("shop/web/Page.java", "package shop.web;\nimport shop.order.OrderService;\nclass Page {\n    OrderService s;\n"
+                + "    void x() {\n        s.cancel(o);\n    }\n}\n");
+
+        assertThat(find(changed(SERVICE, SERVICE_TEXT, SERVICE_DIFF))).singleElement().satisfies(file -> {
+            assertThat(file.uses()).containsExactly("line 6: s.cancel(o);");
+            assertThat(file.atRisk()).isFalse();
+        });
+    }
+
+    @Test
+    void marksUsersOfWhatIsGoneOrDeclaredDifferently() {
+        String before = "package shop;\npublic class Prices {\n    public static final int MAX = 1;\n    public Prices(int a) {\n    }\n"
+                + "    public int one(\n            int a) {\n        return a;\n    }\n    public int two() {\n        return 2;\n    }\n}\n";
+        String after = before.replace("MAX = 1", "MAX = 5").replace("            int a)", "            long a)")
+                .replace("return 2", "return 3").replace("Prices(int a)", "Prices(int a, int b)");
+        String path = "src/main/java/shop/Prices.java";
+        add("shop/Prices.java", before);
+        add("shop/One.java", "package shop;\nclass One {\n    int x(Prices p) { return p.one(1); }\n}\n");
+        add("shop/Two.java", "package shop;\nclass Two {\n    int x(Prices p) { return p.two() + Prices.MAX; }\n}\n");
+        add("shop/Maker.java", "package shop;\nclass Maker {\n    Prices x() { return new Prices(1); }\n}\n");
+        String diff = "@@ -1,13 +1,13 @@\n package shop;\n public class Prices {\n-    public static final int MAX = 1;\n"
+                + "+    public static final int MAX = 5;\n-    public Prices(int a) {\n+    public Prices(int a, int b) {\n     }\n"
+                + "     public int one(\n-            int a) {\n+            long a) {\n         return a;\n     }\n     public int two() {\n"
+                + "-        return 2;\n+        return 3;\n     }\n }\n";
+
+        assertThat(find(changed(path, after, diff))).filteredOn(RelatedFile::atRisk).extracting(RelatedFile::path)
+                .containsExactlyInAnyOrder("src/main/java/shop/One.java", "src/main/java/shop/Maker.java");
+        assertThat(find(new ChangedFile(path, path, Change.DELETED, before.replaceAll("(?m)^", "-"), null)))
+                .hasSize(3).allMatch(RelatedFile::atRisk);
+    }
 }

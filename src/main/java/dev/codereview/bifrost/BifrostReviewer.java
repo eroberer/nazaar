@@ -15,7 +15,6 @@ import dev.codereview.review.Progress;
 import dev.codereview.review.RemovedFinding;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -51,7 +50,7 @@ public class BifrostReviewer {
      * @param unchecked those of the findings that the model has not checked yet
      * @param removed   the findings that turned out wrong when the model checked them
      * @param overview  what the pull request changes; null when the model did not say, or not yet
-     * @param related   the related files that were sent to the model
+     * @param related   the related files that the model opened, not only the lines that use the change
      * @param complete  whether the model reviewed and checked everything
      */
     public record Review(List<Finding> findings, Set<Finding> unchecked, List<RemovedFinding> removed,
@@ -68,23 +67,22 @@ public class BifrostReviewer {
                          ConnectionSettings settings, List<Text> warnings, Consumer<Progress> progress,
                          Consumer<Review> soFar) {
         BifrostClient client = BifrostClient.forReview(settings, timeLimit, retryWaits);
-        // Skills go along with every request and may fill half of it. The findings to check get a tenth. The changes get
-        // most of what is left, and the rest is for what they have to do with other files.
+        // Skills go along with every request and may fill half of it. The changes get most of what is left, and the rest
+        // is for what they have to do with other files.
         String instructions = ReviewPrompt.instructions(skills, language, maxRequestLength / 2, warnings);
         int maxQuestionLength = maxRequestLength - instructions.length();
-        int maxPartLength = maxQuestionLength - (checkFindings ? maxRequestLength / 10 : 0);
+        int maxPartLength = maxQuestionLength - maxRequestLength / 10;
         int maxChanges = Math.max(maxRequestLength / 4, Math.min(maxRequestLength / 2, maxPartLength * 2 / 3));
         ChangeLinks links = new ChangeLinks(pullRequest.files());
-        Set<RelatedFile> related = new LinkedHashSet<>();
         List<Part> parts = new ArrayList<>();
         for (Part changes : ReviewPrompt.parts(pullRequest, links, maxChanges, warnings)) {
             int room = Math.max(0, maxPartLength - changes.text().length());
-            Part part = ReviewPrompt.withOtherChanges(changes, pullRequest, links, room / 2);
-            int maxLength = Math.min(maxPartLength, part.text().length() + maxRelatedLength);
-            parts.add(ReviewPrompt.withRelated(part, pullRequest.related(), maxLength, related));
+            Part part = ReviewPrompt.withOtherChanges(changes, pullRequest, Math.min(room / 2, maxRelatedLength / 2));
+            int left = maxPartLength - part.text().length();
+            parts.add(ReviewPrompt.withUses(part, pullRequest.related(), Math.min(left, maxRelatedLength / 5)));
         }
         List<String> skillNames = skills.stream().map(ProjectSkill::name).toList();
-        return new ReviewRun(client, instructions, language, parts, skillNames, List.copyOf(related),
-                checkFindings ? maxQuestionLength : 0, progress, soFar).run(parallelRequests, timeLimit, warnings);
+        return new ReviewRun(client, instructions, language, parts, skillNames, pullRequest, checkFindings,
+                maxRelatedLength, maxQuestionLength, progress, soFar).run(parallelRequests, timeLimit, warnings);
     }
 }

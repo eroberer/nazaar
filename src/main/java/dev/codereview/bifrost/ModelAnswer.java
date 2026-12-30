@@ -20,24 +20,45 @@ final class ModelAnswer {
 
     private static final int MAX_COMMENT = 120;
     private static final int MAX_SUMMARY = 400;
+    private static final int MAX_LOOK_AT = 8;
 
     private ModelAnswer() {
     }
 
-    /** @param overview null when the model did not write one */
-    record Review(List<Finding> findings, Overview overview) {
+    /**
+     * @param overview null when the model did not write one
+     * @param lookAt   the files that the model wants to read before it is sure
+     */
+    record Review(List<Finding> findings, Overview overview, List<String> lookAt) {
+    }
+
+    /** @param wrong the numbers of the findings that turned out wrong, with the reason */
+    record SecondLook(Map<Integer, String> wrong, List<Finding> findings) {
     }
 
     /**
      * @param paths  the files the model was asked about; findings on other files are dropped
+     * @param known  the files the model may ask for
      * @param skills the known skill names; other names are left out
      * @return empty when the answer has no readable list of findings
      */
-    static Optional<Review> review(String answer, Collection<String> paths, Collection<String> skills) {
+    static Optional<Review> review(String answer, Collection<String> paths, Collection<String> known,
+                                   Collection<String> skills) {
         JsonNode json = json(answer);
         if (!json.path("findings").isArray()) {
             return Optional.empty();
         }
+        List<String> lookAt = new ArrayList<>();
+        for (JsonNode item : json.path("lookAt")) {
+            String path = path(item.isString() ? item.asString().strip() : text(item, "file"), known);
+            if (path != null && known.contains(path) && !lookAt.contains(path) && lookAt.size() < MAX_LOOK_AT) {
+                lookAt.add(path);
+            }
+        }
+        return Optional.of(new Review(findings(json, paths, skills), overview(json), lookAt));
+    }
+
+    private static List<Finding> findings(JsonNode json, Collection<String> paths, Collection<String> skills) {
         List<Finding> findings = new ArrayList<>();
         for (JsonNode item : json.path("findings")) {
             String comment = text(item, "comment");
@@ -46,7 +67,7 @@ final class ModelAnswer {
                 findings.add(finding(item, comment, path, skills));
             }
         }
-        return Optional.of(new Review(findings, overview(json)));
+        return findings;
     }
 
     /** Reads what a pull request changes. Returns null when the answer does not say. */
@@ -54,17 +75,23 @@ final class ModelAnswer {
         return overview(json(answer));
     }
 
-    /** Reads which findings are wrong, as their numbers with the reason. Empty when the answer is not readable. */
-    static Optional<Map<Integer, String>> wrong(String answer) {
-        JsonNode list = json(answer).path("wrong");
-        if (!list.isArray()) {
+    /**
+     * Reads the answer to the second question.
+     *
+     * @param checked whether the model had findings to check, and so has to say which ones are wrong
+     * @return empty when the answer is not readable
+     */
+    static Optional<SecondLook> secondLook(String answer, boolean checked, Collection<String> paths,
+                                           Collection<String> skills) {
+        JsonNode json = json(answer);
+        if (!json.path(checked ? "wrong" : "findings").isArray()) {
             return Optional.empty();
         }
         Map<Integer, String> wrong = new HashMap<>();
-        for (JsonNode item : list) {
+        for (JsonNode item : json.path("wrong")) {
             wrong.put(item.path("number").asInt(item.asInt(0)), text(item, "reason"));
         }
-        return Optional.of(wrong);
+        return Optional.of(new SecondLook(wrong, findings(json, paths, skills)));
     }
 
     private static JsonNode json(String answer) {
