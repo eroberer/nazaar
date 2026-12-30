@@ -13,7 +13,7 @@
 
   <groupId>dev.codereview</groupId>
   <artifactId>nazaar</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>1.0.7</version>
   <name>Nazaar</name>
   <description>Reviews Bitbucket pull requests with a company LLM</description>
   <licenses>
@@ -25,8 +25,6 @@
 
   <properties>
     <java.version>17</java.version>
-    <!-- Shown at the bottom of the page. The release build sets it from the version tag. -->
-    <app.version>dev</app.version>
     <jgit.version>7.8.1.202611041320-r</jgit.version>
   </properties>
 

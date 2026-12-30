@@ -9,8 +9,8 @@ final class BitbucketAnswers {
     private BitbucketAnswers() {
     }
 
-    record PullRequestAnswer(long id, String title, String description, long createdDate, Participant author, Ref fromRef,
-                             Ref toRef) {
+    record PullRequestAnswer(long id, String title, String description, long createdDate, long updatedDate,
+                             Participant author, Ref fromRef, Ref toRef) {
 
         String authorName() {
             return author == null || author.user() == null ? null : author.user().displayName();

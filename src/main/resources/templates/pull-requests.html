@@ -1,7 +1,7 @@
 <th:block xmlns:th="http://www.thymeleaf.org">
   <p class="error" th:if="${error}" th:text="${error.in(#locale)}">Error</p>
   <th:block th:if="${open}">
-    <h2 th:text="#{open}">Open pull requests</h2>
+    <h2 th:text="#{open}">Open pull requests from the last week</h2>
     <p class="muted" th:if="${open.values.isEmpty()}" th:text="#{open.none}">No open pull requests.</p>
     <ul>
       <li th:each="item : ${open.values}">

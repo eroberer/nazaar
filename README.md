@@ -96,8 +96,8 @@ If Nazaar says that the secure connection failed, Java may not trust your compan
 with `java "-Djavax.net.ssl.trustStoreType=Windows-ROOT" -jar nazaar.jar` to use the certificates that
 Windows trusts. Elsewhere, add the certificate to a Java trust store.
 
-The first screen then lists the open pull requests that involve you, ten at a time. Press **Review** next to one, or
-paste a link. The list belongs to the owner of the token, so it may stay empty with a project or repository token,
+The first screen then lists the open pull requests of the last seven days that involve you, about ten at a time. Press
+**Review** next to one, or paste a link. Older ones are not listed, but you can still review them by their link. The list belongs to the owner of the token, so it may stay empty with a project or repository token,
 which belongs to no person. Pasting a link still works then.
 
 ## Connect Bifrost
@@ -220,11 +220,13 @@ allow only your own computer, set `server.address` to `127.0.0.1` in `applicatio
 
 ## Publish a new version
 
-GitHub Actions runs the tests on every push. Pushing a version tag also creates a release with the download:
+First set the new version in `pom.xml` and in `src/main/resources/application.yml` (`app.version`), which the page shows at
+the bottom. Commit and push that. GitHub Actions runs the tests on every push. Pushing a version tag also creates a release
+with the download. It stops if the tag and the version differ.
 
 ```
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.2.3
+git push origin v1.2.3
 ```
 
 This repository is public. Never commit tokens, company addresses or company skills. Git ignores `application.yml`,

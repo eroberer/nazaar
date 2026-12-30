@@ -57,6 +57,8 @@ public class BitbucketPullRequests {
     private static final int FILES_PER_PAGE = 1000;
     private static final int MAX_FILE_PAGES = 50;
     private static final int LISTED_PER_PAGE = 10;
+    private static final int MAX_LISTED_PAGES = 20;
+    private static final Duration LISTED_AGE = Duration.ofDays(7);
     private static final int PARALLEL_REQUESTS = 8;
     private static final Duration MAX_WAIT = Duration.ofMinutes(3);
     private static final Text TOO_MANY_FILES = Text.of("warning.files.many", MAX_FILE_CONTENTS);
@@ -211,24 +213,38 @@ public class BitbucketPullRequests {
         }
     }
 
-    /** Finds the open pull requests that involve the owner of the token, the newest first, one page at a time. */
+    /**
+     * Finds the open pull requests of the last week that involve the owner of the token, the newest first, about ten at a
+     * time.
+     */
     public OpenPullRequests listOpen(int start, ConnectionSettings settings) {
         String server = PullRequestRef.normalizeServer(settings.bitbucketUrl());
         BitbucketClient client = new BitbucketClient(server, settings);
-        PullRequestPage page = client.getJson(client.openPullRequests()
-                .queryParam("order", "NEWEST").queryParam("start", start).queryParam("limit", LISTED_PER_PAGE),
-                PullRequestPage.class);
-        if (page.values() == null) {
-            throw new ReviewException(Text.of("error.bitbucket.other"));
+        long oldest = Instant.now().minus(LISTED_AGE).toEpochMilli();
+        List<OpenPullRequest> open = new ArrayList<>();
+        Integer next = start;
+        for (int pages = 0; next != null && open.size() < LISTED_PER_PAGE && pages < MAX_LISTED_PAGES; pages++) {
+            PullRequestPage page = client.getJson(client.openPullRequests()
+                    .queryParam("order", "NEWEST").queryParam("start", next).queryParam("limit", LISTED_PER_PAGE),
+                    PullRequestPage.class);
+            if (page.values() == null) {
+                throw new ReviewException(Text.of("error.bitbucket.other"));
+            }
+            page.values().stream().filter(answer -> answer.createdDate() >= oldest)
+                    .forEach(answer -> open.add(listed(server, answer)));
+            // Whether Bitbucket sorts by the day of opening or of the last change, only older ones can follow such a one.
+            boolean onlyOlderFollow = page.values().stream()
+                    .anyMatch(answer -> Math.max(answer.createdDate(), answer.updatedDate()) < oldest);
+            next = page.isLastPage() || onlyOlderFollow ? null : page.nextPageStart();
         }
-        List<OpenPullRequest> open = page.values().stream().map(answer -> {
-            Repository target = answer.toRef().repository();
-            return new OpenPullRequest(
-                    new PullRequestRef(server, target.project().key(), target.slug(), answer.id()),
-                    answer.title(), answer.authorName(), Instant.ofEpochMilli(answer.createdDate()),
-                    answer.fromRef() == null ? null : answer.fromRef().latestCommit());
-        }).toList();
-        return new OpenPullRequests(open, page.isLastPage() ? null : page.nextPageStart());
+        return new OpenPullRequests(open, next);
+    }
+
+    private static OpenPullRequest listed(String server, PullRequestAnswer answer) {
+        Repository target = answer.toRef().repository();
+        return new OpenPullRequest(new PullRequestRef(server, target.project().key(), target.slug(), answer.id()),
+                answer.title(), answer.authorName(), Instant.ofEpochMilli(answer.createdDate()),
+                answer.fromRef() == null ? null : answer.fromRef().latestCommit());
     }
 
     private List<ChangedFile> files(BitbucketClient client, Ref source, DiffAnswer answer, ExecutorService executor,

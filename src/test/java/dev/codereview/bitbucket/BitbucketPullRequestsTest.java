@@ -30,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -171,28 +172,50 @@ class BitbucketPullRequestsTest {
 
     @Test
     void listsOpenPullRequestsWithTheNewestFirst() {
-        answers.put("/bitbucket/rest/api/1.0/dashboard/pull-requests?state=OPEN&order=NEWEST&start=0&limit=10",
-                "{\"values\": [" + listed(2, "~ayse", 2_000) + "," + listed(1, "SHOP", 1_000)
-                        + "], \"isLastPage\": false, \"nextPageStart\": 12}");
-        answers.put("/bitbucket/rest/api/1.0/dashboard/pull-requests?state=OPEN&order=NEWEST&start=12&limit=10",
-                "{\"values\": [], \"isLastPage\": true, \"nextPageStart\": null}");
+        long now = System.currentTimeMillis();
+        String more = IntStream.rangeClosed(3, 10).mapToObj(id -> listed(id, "SHOP", now - 2_000, 0))
+                .collect(Collectors.joining(","));
+        page(0, 12, listed(2, "~ayse", now, now), listed(1, "SHOP", now - 1_000, 0), more);
+        page(12, null);
 
         OpenPullRequests page = new BitbucketPullRequests(SKIP, cache, git).listOpen(0, settings(address));
         List<OpenPullRequest> open = page.values();
 
-        assertThat(open).extracting(item -> item.ref().url()).containsExactly(
+        assertThat(open).hasSize(10).extracting(item -> item.ref().url()).startsWith(
                 address + "/users/ayse/repos/orders/pull-requests/2",
                 address + "/projects/SHOP/repos/orders/pull-requests/1");
-        assertThat(open.get(0).created()).isEqualTo(Instant.ofEpochMilli(2_000));
+        assertThat(open.get(0).created()).isEqualTo(Instant.ofEpochMilli(now));
         assertThat(page.next()).isEqualTo(12);
         assertThat(new BitbucketPullRequests(SKIP, cache, git).listOpen(12, settings(address)).next()).isNull();
     }
 
-    private static String listed(int id, String project, long created) {
+    @Test
+    void leavesOutPullRequestsOpenedMoreThanAWeekAgo() {
+        long now = System.currentTimeMillis();
+        long day = Duration.ofDays(1).toMillis();
+        // Sorted by the last change: an old one that changed today comes before a newer one.
+        page(0, 10, listed(1, "SHOP", now - 30 * day, now), listed(2, "SHOP", now - 8 * day, now - day));
+        page(10, 20, listed(3, "SHOP", now - 6 * day, now - 5 * day), listed(4, "SHOP", now - 9 * day, now - 8 * day));
+
+        OpenPullRequests page = new BitbucketPullRequests(SKIP, cache, git).listOpen(0, settings(address));
+
+        assertThat(page.values()).extracting(item -> item.ref().id()).containsExactly(3L);
+        assertThat(page.next()).as("only older ones follow").isNull();
+        assertThat(requests).hasSize(2);
+    }
+
+    private void page(int start, Integer next, String... values) {
+        answers.put("/bitbucket/rest/api/1.0/dashboard/pull-requests?state=OPEN&order=NEWEST&start=" + start + "&limit=10",
+                "{\"values\": [" + String.join(",", values) + "], \"isLastPage\": " + (next == null)
+                        + ", \"nextPageStart\": " + next + "}");
+    }
+
+    private static String listed(int id, String project, long created, long updated) {
         return """
-                {"id": %d, "title": "Change %d", "createdDate": %d, "author": {"user": {"displayName": "Ayşe"}},
+                {"id": %d, "title": "Change %d", "createdDate": %d, "updatedDate": %d,
+                 "author": {"user": {"displayName": "Ayşe"}},
                  "toRef": {"repository": {"slug": "orders", "project": {"key": "%s"}}}}"""
-                .formatted(id, id, created, project);
+                .formatted(id, id, created, updated, project);
     }
 
     @Test

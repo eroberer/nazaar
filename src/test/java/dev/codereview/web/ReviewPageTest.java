@@ -2,6 +2,7 @@ package dev.codereview.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -65,7 +66,7 @@ class ReviewPageTest {
     @Test
     void showsTheVersionAndTheTerms() throws Exception {
         mvc.perform(get("/")).andExpect(status().isOk())
-                .andExpect(xpath("//span[@id='version']").string("Geliştirme sürümü"))
+                .andExpect(xpath("//span[@id='version']").string(matchesPattern("Sürüm \\d+\\.\\d+\\.\\d+")))
                 .andExpect(xpath("//button[@id='terms']").string("Kullanım sözleşmesi"))
                 .andExpect(xpath("count(//dialog[@id='terms-dialog']//li/p[string-length(.) > 50])").number(7.0));
     }

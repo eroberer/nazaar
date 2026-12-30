@@ -138,8 +138,8 @@
 
   <div id="result"></div>
 </main>
-<footer class="about" th:with="version=${@environment.getProperty('app.version')}">
-  <span id="version" th:text="${version == 'dev'} ? #{about.version.dev} : #{about.version(${version})}">Version</span>
+<footer class="about">
+  <span id="version" th:text="#{about.version(${@environment.getProperty('app.version')})}">Version</span>
   <button id="terms" class="link" type="button" aria-haspopup="dialog" th:text="#{terms}">Terms of use</button>
 </footer>
 <dialog id="terms-dialog" aria-labelledby="terms-title">
