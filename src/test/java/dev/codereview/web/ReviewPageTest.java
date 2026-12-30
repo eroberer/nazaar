@@ -54,6 +54,14 @@ class ReviewPageTest {
     }
 
     @Test
+    void showsTheVersionAndTheTerms() throws Exception {
+        mvc.perform(get("/")).andExpect(status().isOk())
+                .andExpect(xpath("//span[@id='version']").string("Geliştirme sürümü"))
+                .andExpect(xpath("//button[@id='terms']").string("Kullanım sözleşmesi"))
+                .andExpect(xpath("count(//dialog[@id='terms-dialog']//li/p[string-length(.) > 50])").number(7.0));
+    }
+
+    @Test
     void keepsTheListOfReadFilesClosed() throws Exception {
         assertThat(review(LINK)).contains("<details class=\"read\"").doesNotContain(" open=\"");
     }

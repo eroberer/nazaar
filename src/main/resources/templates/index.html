@@ -13,6 +13,7 @@
   <script defer="defer" th:src="@{/models.js}"></script>
   <script defer="defer" th:src="@{/open.js}"></script>
   <script defer="defer" th:src="@{/copy.js}"></script>
+  <script defer="defer" th:src="@{/terms.js}"></script>
 </head>
 <body>
 <!-- The texts that the scripts show. -->
@@ -133,5 +134,53 @@
 
   <div id="result"></div>
 </main>
+<footer class="about" th:with="version=${@environment.getProperty('app.version')}">
+  <span id="version" th:text="${version == 'dev'} ? #{about.version.dev} : #{about.version(${version})}">Version</span>
+  <button id="terms" class="link" type="button" aria-haspopup="dialog" th:text="#{terms}">Terms of use</button>
+</footer>
+<dialog id="terms-dialog" aria-labelledby="terms-title">
+  <form method="dialog">
+    <header>
+      <h2 id="terms-title" th:text="#{terms}">Terms of use</h2>
+      <button class="icon close" type="submit" th:attr="aria-label=#{settings.close}" th:title="#{settings.close}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <p class="hint" th:text="#{terms.intro}">By using Nazaar, you accept these terms.</p>
+    <ol>
+      <li>
+        <h3 th:text="#{terms.use}">use</h3>
+        <p th:text="#{terms.use.text}"></p>
+      </li>
+      <li>
+        <h3 th:text="#{terms.review}">review</h3>
+        <p th:text="#{terms.review.text}"></p>
+      </li>
+      <li>
+        <h3 th:text="#{terms.data}">data</h3>
+        <p th:text="#{terms.data.text}"></p>
+      </li>
+      <li>
+        <h3 th:text="#{terms.secrets}">secrets</h3>
+        <p th:text="#{terms.secrets.text}"></p>
+      </li>
+      <li>
+        <h3 th:text="#{terms.rules}">rules</h3>
+        <p th:text="#{terms.rules.text}"></p>
+      </li>
+      <li>
+        <h3 th:text="#{terms.warranty}">warranty</h3>
+        <p th:text="#{terms.warranty.text}"></p>
+      </li>
+      <li>
+        <h3 th:text="#{terms.license}">license</h3>
+        <p th:text="#{terms.license.text}"></p>
+      </li>
+    </ol>
+    <footer>
+      <button class="primary" type="submit" th:text="#{terms.close}">I understand</button>
+    </footer>
+  </form>
+</dialog>
 </body>
 </html>

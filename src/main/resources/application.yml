@@ -12,6 +12,8 @@ server:
 app:
   # The name shown on the page and in the browser tab.
   name: Nazaar
+  # Filled in by the build.
+  version: "@app.version@"
   # Fills in Settings on the page. Tokens and keys are entered only there.
   defaults:
     bitbucket-url: ""

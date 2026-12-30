@@ -31,9 +31,9 @@
 [data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--page); color: var(--text);
+body { display: flex; flex-direction: column; min-height: 100vh; margin: 0; background: var(--page); color: var(--text);
   font: 17px/1.55 "Source Serif 4", Georgia, serif; -webkit-font-smoothing: antialiased; }
-main { max-width: 760px; margin: 0 auto; padding: 56px 24px 96px; }
+main { flex: 1; width: 100%; max-width: 760px; margin: 0 auto; padding: 56px 24px 96px; }
 main.start { padding-top: 16vh; }
 h1 { display: flex; align-items: center; gap: .35em; margin: 0 0 28px; font-size: 1.375rem; font-weight: 500;
   letter-spacing: -.01em; line-height: 1.2; }
@@ -191,6 +191,15 @@ pre { margin: 0; padding: 12px 14px; overflow-x: auto; background: var(--soft); 
 pre code { font: inherit; }
 pre:not(.suggested) { color: var(--muted); }
 .more > .skill { margin-top: 16px; font-size: .875rem; }
+
+.about { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; padding: 0 24px 28px; font-size: .875rem;
+  color: var(--muted); }
+#terms-dialog { width: min(600px, calc(100vw - 32px)); }
+#terms-dialog ol { margin: 0; padding-left: 1.3em; }
+#terms-dialog li::marker { font-size: .9375rem; font-weight: 600; }
+#terms-dialog h3 { margin: 16px 0 2px; font-size: .9375rem; font-weight: 600; color: inherit; }
+#terms-dialog li p { font-size: .9375rem; color: var(--muted); }
+#terms-dialog footer { justify-content: flex-end; margin-top: 24px; }
 
 @media (max-width: 600px) {
   main { padding: 32px 20px 64px; }
