@@ -13,7 +13,7 @@
 
   <groupId>dev.codereview</groupId>
   <artifactId>nazaar</artifactId>
-  <version>1.0.9</version>
+  <version>1.0.10</version>
   <name>Nazaar</name>
   <description>Reviews Bitbucket pull requests with a company LLM</description>
   <licenses>

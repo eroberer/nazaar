@@ -38,7 +38,9 @@ app:
     # How many pull requests are reviewed at the same time. More of them wait for their turn, so that memory does not run out.
     max-reviews: 3
     # How long to wait for the model.
-    time-limit: 10m
+    time-limit: 30m
+    # When the connection to the model fails, the request is sent again after each of these waits, within the time limit.
+    retry-waits: 5s, 15s, 30s
     # The model checks its own findings and removes the wrong ones. This takes extra time. Set to false to turn it off.
     check-findings: true
     # Changed files that are not reviewed. The page lists the ones it skipped. ** stands for any folders.

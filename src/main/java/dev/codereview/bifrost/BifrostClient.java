@@ -38,7 +38,6 @@ class BifrostClient {
     private static final Logger log = LoggerFactory.getLogger(BifrostClient.class);
     /** For the list of models, which even a busy server should answer by then. */
     private static final Duration LIST_TIME = Duration.ofSeconds(60);
-    private static final Duration REPEAT_AFTER = Duration.ofSeconds(1);
     /** The first wait at a usage limit. Each further one is twice as long, so together they outlast a limit per minute. */
     private static final Duration LIMIT_WAIT = Duration.ofSeconds(5);
     private static final int MAX_LIMIT_WAITS = 4;
@@ -51,25 +50,31 @@ class BifrostClient {
     private final String key;
     private final RestClient rest;
     private final long end;
+    private final List<Duration> retryWaits;
     private final Set<InputStream> open = ConcurrentHashMap.newKeySet();
     private volatile boolean streaming = true;
     private volatile boolean stopped;
 
-    private BifrostClient(ConnectionSettings settings, Duration answerTime, Duration timeLimit) {
+    private BifrostClient(ConnectionSettings settings, Duration answerTime, Duration timeLimit,
+                          List<Duration> retryWaits) {
         this.address = address(settings.bifrostUrl());
         this.model = settings.bifrostModel();
         this.key = settings.bifrostKey();
         this.rest = OutgoingHttp.client(key, Text.of("error.bifrost.characters"), answerTime).build();
         this.end = System.nanoTime() + timeLimit.toNanos();
+        this.retryWaits = retryWaits;
     }
 
     static BifrostClient forModels(ConnectionSettings settings) {
-        return new BifrostClient(settings, LIST_TIME, LIST_TIME);
+        return new BifrostClient(settings, LIST_TIME, LIST_TIME, List.of(Duration.ofSeconds(1)));
     }
 
-    /** @param timeLimit for the whole review. The caller stops waiting then, so a single request may take longer. */
-    static BifrostClient forReview(ConnectionSettings settings, Duration timeLimit) {
-        return new BifrostClient(settings, timeLimit.plusMinutes(1), timeLimit);
+    /**
+     * @param timeLimit  for the whole review. The caller stops waiting then, so a single request may take longer.
+     * @param retryWaits how long to wait before each new try after a failed connection
+     */
+    static BifrostClient forReview(ConnectionSettings settings, Duration timeLimit, List<Duration> retryWaits) {
+        return new BifrostClient(settings, timeLimit.plusMinutes(1), timeLimit, retryWaits);
     }
 
     /** Ends all requests. An interrupt is not enough, because Java 17 ignores it while it reads an answer. */
@@ -107,11 +112,11 @@ class BifrostClient {
     }
 
     /**
-     * Sends a request again when the connection failed, but only once. At a usage limit, it waits and tries again while
-     * there is time.
+     * Sends a request again when the connection failed, after each of the waits. At a usage limit, it also waits and
+     * tries again. Both only while there is time.
      */
     private <T> T repeating(Supplier<T> request) {
-        boolean repeated = false;
+        int retries = 0;
         int waits = 0;
         while (true) {
             try {
@@ -120,12 +125,13 @@ class BifrostClient {
                 if (stopped || Thread.currentThread().isInterrupted()) {
                     throw new ReviewException(Text.of("error.stopped"), e);
                 }
-                if (repeated || !OutgoingHttp.problem(e).mayPass() || !isTimeFor(REPEAT_AFTER)) {
+                if (retries == retryWaits.size() || !OutgoingHttp.problem(e).mayPass()
+                        || !isTimeFor(retryWaits.get(retries))) {
                     throw OutgoingHttp.unreachable("Bifrost", e);
                 }
-                repeated = true;
-                log.warn("The connection to Bifrost failed, so the request is sent again: {}", e.getMessage());
-                pause(REPEAT_AFTER);
+                Duration wait = retryWaits.get(retries++);
+                log.warn("The connection to Bifrost failed. Trying again in {} seconds: {}", wait.toSeconds(), e.getMessage());
+                pause(wait);
             } catch (TryLater e) {
                 Duration wait = e.wait != null ? e.wait : LIMIT_WAIT.multipliedBy(1L << waits)
                         .plusMillis(ThreadLocalRandom.current().nextInt(1_000));

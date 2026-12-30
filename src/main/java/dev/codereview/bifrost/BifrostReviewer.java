@@ -31,17 +31,20 @@ public class BifrostReviewer {
     private final int parallelRequests;
     private final Duration timeLimit;
     private final boolean checkFindings;
+    private final List<Duration> retryWaits;
 
     BifrostReviewer(@Value("${app.review.max-request-length}") int maxRequestLength,
                     @Value("${app.review.max-related-length}") int maxRelatedLength,
                     @Value("${app.review.parallel-requests}") int parallelRequests,
                     @Value("${app.review.time-limit}") Duration timeLimit,
-                    @Value("${app.review.check-findings}") boolean checkFindings) {
+                    @Value("${app.review.check-findings}") boolean checkFindings,
+                    @Value("${app.review.retry-waits}") List<Duration> retryWaits) {
         this.maxRequestLength = maxRequestLength;
         this.maxRelatedLength = maxRelatedLength;
         this.parallelRequests = parallelRequests;
         this.timeLimit = timeLimit;
         this.checkFindings = checkFindings;
+        this.retryWaits = retryWaits;
     }
 
     /**
@@ -64,7 +67,7 @@ public class BifrostReviewer {
     public Review review(PullRequest pullRequest, List<ProjectSkill> skills, Language language,
                          ConnectionSettings settings, List<Text> warnings, Consumer<Progress> progress,
                          Consumer<Review> soFar) {
-        BifrostClient client = BifrostClient.forReview(settings, timeLimit);
+        BifrostClient client = BifrostClient.forReview(settings, timeLimit, retryWaits);
         // Skills go along with every request and may fill half of it. The findings to check get a tenth. The changes get
         // most of what is left, and the rest is for what they have to do with other files.
         String instructions = ReviewPrompt.instructions(skills, language, maxRequestLength / 2, warnings);

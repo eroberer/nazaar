@@ -47,6 +47,8 @@ class BifrostReviewerTest {
 
     private static final String NOTHING_FOUND = "{\"findings\": []}";
 
+    private static final List<Duration> RETRY_WAITS = List.of(Duration.ofMillis(10), Duration.ofMillis(20), Duration.ofMillis(30));
+
     private static final String TWO_FINDINGS = "{\"findings\": [{\"file\": \"A.java\", \"comment\": \"First.\"}, "
             + "{\"file\": \"A.java\", \"comment\": \"Second.\"}]}";
 
@@ -117,7 +119,7 @@ class BifrostReviewerTest {
         RelatedFile other = new RelatedFile("Other.java", Text.of("related.uses", "Z"), "other text", Set.of("Z.java"));
         related = List.of(huge, first, other);
 
-        BifrostReviewer.Review review = new BifrostReviewer(60_000, 20_000, 3, Duration.ofSeconds(20), check)
+        BifrostReviewer.Review review = new BifrostReviewer(60_000, 20_000, 3, Duration.ofSeconds(20), check, RETRY_WAITS)
                 .review(pullRequest(small("A.java")), List.of(), Language.TURKISH, settings(address), warnings, progress::add, soFar::add);
 
         assertThat(review.related()).containsExactly(first);
@@ -173,7 +175,7 @@ class BifrostReviewerTest {
         List<ProjectSkill> skills = List.of(new ProjectSkill("long", "L".repeat(100_000)),
                 new ProjectSkill("huge", "H".repeat(100_000)), new ProjectSkill("short", "S".repeat(100)));
 
-        new BifrostReviewer(300_000, 80_000, 3, Duration.ofSeconds(20), check).review(pullRequest(small("A.java")),
+        new BifrostReviewer(300_000, 80_000, 3, Duration.ofSeconds(20), check, RETRY_WAITS).review(pullRequest(small("A.java")),
                 skills, Language.TURKISH, settings(address), warnings, progress::add, soFar::add);
 
         assertThat(message(0, 0)).contains("Project skill \"long\"", "Project skill \"short\"");
@@ -239,7 +241,7 @@ class BifrostReviewerTest {
             return TWO_FINDINGS;
         };
 
-        assertThat(new BifrostReviewer(60_000, 20_000, 3, Duration.ofSeconds(2), check).review(pullRequest(small("A.java")),
+        assertThat(new BifrostReviewer(60_000, 20_000, 3, Duration.ofSeconds(2), check, RETRY_WAITS).review(pullRequest(small("A.java")),
                 List.of(), Language.TURKISH, settings(address), warnings, progress::add, soFar::add).findings()).hasSize(2);
         assertThat(warnings).singleElement().asString().contains("not checked a second time");
     }
@@ -257,13 +259,13 @@ class BifrostReviewerTest {
     }
 
     private Overview overviewOfTwoParts() {
-        return new BifrostReviewer(300, 20_000, 3, Duration.ofSeconds(20), check).review(
+        return new BifrostReviewer(300, 20_000, 3, Duration.ofSeconds(20), check, RETRY_WAITS).review(
                 pullRequest(small("A.java"), small("B.java")), List.of(), Language.TURKISH, settings(address), warnings, progress::add, soFar::add)
                 .overview();
     }
 
     private BifrostReviewer.Review reviewAll(ChangedFile... files) {
-        return new BifrostReviewer(60_000, 20_000, 3, Duration.ofSeconds(20), check)
+        return new BifrostReviewer(60_000, 20_000, 3, Duration.ofSeconds(20), check, RETRY_WAITS)
                 .review(pullRequest(files), List.of(), Language.TURKISH, settings(address), warnings, progress::add, soFar::add);
     }
 
@@ -330,16 +332,16 @@ class BifrostReviewerTest {
     }
 
     @Test
-    void sendsARequestOnceMoreWhenTheConnectionBreaks() {
-        handler = exchange -> stream(exchange, requests.size() > 1, NOTHING_FOUND);
+    void sendsARequestAgainWhenTheConnectionBreaks() {
+        handler = exchange -> stream(exchange, requests.size() > 3, NOTHING_FOUND);
 
         assertThat(review(60_000, address, small("A.java"))).isEmpty();
-        assertThat(requests).hasSize(2);
+        assertThat(requests).hasSize(4);
 
         handler = exchange -> stream(exchange, false, NOTHING_FOUND);
         assertThatThrownBy(() -> review(60_000, address, small("A.java"))).isInstanceOf(ReviewException.class)
                 .hasMessageContaining("was cut");
-        assertThat(requests).hasSize(4);
+        assertThat(requests).hasSize(8);
     }
 
     @Test
@@ -400,7 +402,7 @@ class BifrostReviewerTest {
     }
 
     private void reviewWithin(Duration timeLimit) {
-        new BifrostReviewer(60_000, 20_000, 3, timeLimit, check).review(pullRequest(small("A.java")), List.of(),
+        new BifrostReviewer(60_000, 20_000, 3, timeLimit, check, RETRY_WAITS).review(pullRequest(small("A.java")), List.of(),
                 Language.TURKISH, settings(address), warnings, progress::add, soFar::add);
     }
 
@@ -460,7 +462,7 @@ class BifrostReviewerTest {
 
     private List<Finding> review(int maxLength, String url, ChangedFile... files) {
         List<ProjectSkill> skills = maxLength < 1_000 ? List.of() : List.of(new ProjectSkill("logging", "Use SLF4J"));
-        return new BifrostReviewer(maxLength, 20_000, 3, Duration.ofSeconds(20), check)
+        return new BifrostReviewer(maxLength, 20_000, 3, Duration.ofSeconds(20), check, RETRY_WAITS)
                 .review(pullRequest(files), skills, Language.TURKISH, settings(url), warnings, progress::add, soFar::add).findings();
     }
 

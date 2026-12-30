@@ -108,8 +108,9 @@ pick one from the list. When Bifrost does not list its models, type the name as 
 `provider/model-name`. For a review, Nazaar calls `/v1/chat/completions`. It sends the key as a bearer token.
 
 - **Slow model:** Nazaar asks for the answer in pieces, so that a proxy does not close a quiet connection. The whole
-  review may take `app.review.time-limit`, ten minutes by default. The list of models may take one minute.
-- **Lost connection:** Nazaar sends the request once more, then tells you what went wrong.
+  review may take `app.review.time-limit`, 30 minutes by default. The list of models may take one minute.
+- **Lost connection:** Nazaar sends the request again after 5, 15 and 30 seconds (`app.review.retry-waits`), then tells you
+  what went wrong.
 - **Usage limit (429):** Nazaar waits as long as Bifrost asks, or 5, 10, 20 and 40 seconds, and tries again within the time
   limit. If this happens often, lower `app.review.parallel-requests` and `app.review.max-reviews`. Both together decide
   how many requests reach Bifrost at once: nine by default.
@@ -124,7 +125,8 @@ These values in `application.yml` control the requests:
 | `max-related-length` | The most characters of related classes per request. Lower is faster, higher can find more regressions. |
 | `parallel-requests` | How many requests run at the same time. Try 1 if your LLM serves only one at a time. |
 | `max-reviews` | How many pull requests are reviewed at the same time. More of them wait for their turn. |
-| `time-limit` | How long to wait for the model. |
+| `time-limit` | How long to wait for the model, for the whole review. |
+| `retry-waits` | The waits before each new try when the connection to the model fails. |
 | `check-findings` | Whether the model checks its own findings and removes the wrong ones. |
 | `skip-files` | Changed files that are not reviewed, such as lock files and generated code. |
 
