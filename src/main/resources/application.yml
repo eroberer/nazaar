@@ -33,10 +33,11 @@ app:
     keep: 90d
   review:
     # The most characters to send to the model at once. A larger pull request is split into several requests.
-    # 60000 is roughly 15000 to 20000 tokens. Lower it if the model has a small context window.
-    max-request-length: 60000
+    # 300000 is roughly 75000 to 100000 tokens. Lower it if the model has a smaller context window.
+    # Skills may fill half of it. Raise it when the page says that skills were too long.
+    max-request-length: 300000
     # The most characters of related classes per request. Lower is faster, higher can find more regressions.
-    max-related-length: 20000
+    max-related-length: 80000
     # How many requests run at the same time. More is not always faster: try 1 if your LLM serves only one at a time.
     parallel-requests: 3
     # How long to wait for the model. The user can cancel earlier with Clear.

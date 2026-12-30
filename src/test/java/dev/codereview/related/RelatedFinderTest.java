@@ -86,6 +86,30 @@ class RelatedFinderTest {
     }
 
     @Test
+    void putsFilesThatUseAChangedConstantFirstAndFollowsThem() {
+        String path = "src/main/java/shop/Limits.java";
+        add("shop/AReport.java", "package shop;\nclass AReport { int x = Limits.OTHER; }");
+        add("shop/Basket.java", "package shop;\nclass Basket {\n    boolean isFull() {\n        return size > Limits.MAX;\n    }\n}");
+        add("shop/web/BasketPage.java", "package shop.web;\nimport shop.Basket;\nclass BasketPage { Basket b; boolean x() { return b.isFull(); } }");
+
+        assertThat(find(changed(path, "package shop;\nclass Limits {\n    static final int MAX = 5;\n}\n",
+                "@@ -3,1 +3,1 @@\n-    static final int MAX = 9;\n+    static final int MAX = 5;\n")))
+                .extracting(RelatedFinderTest::describe).containsExactly("Basket Uses Limits", "AReport Uses Limits",
+                        "BasketPage Uses Basket, which uses Limits");
+    }
+
+    @Test
+    void findsImplementationsOfAChangedInterfaceMethod() {
+        String path = "src/main/java/shop/Orders.java";
+        add("shop/AList.java", "package shop;\nclass AList { Orders orders; }");
+        add("shop/DbOrders.java", "package shop;\nclass DbOrders implements Orders { public void cancel(Order o) {} }");
+
+        assertThat(find(changed(path, "package shop;\ninterface Orders {\n    void cancel(Order o, String why);\n}\n",
+                "@@ -3,1 +3,1 @@\n-    void cancel(Order o);\n+    void cancel(Order o, String why);\n")))
+                .extracting(RelatedFinderTest::describe).containsExactly("DbOrders Uses Orders", "AList Uses Orders");
+    }
+
+    @Test
     void ignoresATypeWithTheSameNameInAnotherPackage() {
         add("old/OrderService.java", "package old;\nclass OrderService {}");
         add("old/OldController.java", "package old;\nclass OldController { OrderService s; }");

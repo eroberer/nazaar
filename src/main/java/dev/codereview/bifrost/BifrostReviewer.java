@@ -8,6 +8,7 @@ import dev.codereview.bifrost.ReviewPrompt.Part;
 import dev.codereview.pullrequest.PullRequest;
 import dev.codereview.pullrequest.PullRequest.ProjectSkill;
 import dev.codereview.pullrequest.PullRequest.RelatedFile;
+import dev.codereview.related.ChangeLinks;
 import dev.codereview.review.Finding;
 import dev.codereview.review.Overview;
 import dev.codereview.review.Progress;
@@ -64,14 +65,18 @@ public class BifrostReviewer {
                          ConnectionSettings settings, List<Text> warnings, Consumer<Progress> progress,
                          Consumer<Review> soFar) {
         BifrostClient client = new BifrostClient(settings, timeLimit);
-        // Skills go along with every request, so they get at most a quarter of it, and the changes get half.
-        // The findings to check get a tenth, and related files get some of what is left.
-        String instructions = ReviewPrompt.instructions(skills, language, maxRequestLength / 4, warnings);
+        // Skills go along with every request and may fill half of it. The findings to check get a tenth. The changes get
+        // most of what is left, and the rest is for what they have to do with other files.
+        String instructions = ReviewPrompt.instructions(skills, language, maxRequestLength / 2, warnings);
         int maxQuestionLength = maxRequestLength - instructions.length();
         int maxPartLength = maxQuestionLength - (checkFindings ? maxRequestLength / 10 : 0);
+        int maxChanges = Math.max(maxRequestLength / 4, Math.min(maxRequestLength / 2, maxPartLength * 2 / 3));
+        ChangeLinks links = new ChangeLinks(pullRequest.files());
         Set<RelatedFile> related = new LinkedHashSet<>();
         List<Part> parts = new ArrayList<>();
-        for (Part part : ReviewPrompt.parts(pullRequest, maxRequestLength / 2, warnings)) {
+        for (Part changes : ReviewPrompt.parts(pullRequest, links, maxChanges, warnings)) {
+            int room = Math.max(0, maxPartLength - changes.text().length());
+            Part part = ReviewPrompt.withOtherChanges(changes, pullRequest, links, room / 2);
             int maxLength = Math.min(maxPartLength, part.text().length() + maxRelatedLength);
             parts.add(ReviewPrompt.withRelated(part, pullRequest.related(), maxLength, related));
         }

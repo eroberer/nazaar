@@ -23,8 +23,8 @@ import java.util.stream.Collectors;
 public final class RelatedFinder {
 
     private static final Pattern SOURCE = Pattern.compile(".*\\.(java|kt|groovy|scala|cs|ts|tsx|js|jsx|xml)");
-    private static final int MAX_EXCERPT = 4_000;
-    private static final int MAX_INDIRECT_EXCERPT = 2_000;
+    private static final int MAX_EXCERPT = 12_000;
+    private static final int MAX_INDIRECT_EXCERPT = 4_000;
     private static final int MAX_CALLERS = 5;
     private static final int MAX_INDIRECT = 5;
     private static final int DIRECT_FIRST = 6;
@@ -32,7 +32,7 @@ public final class RelatedFinder {
 
     private static final int USES_TYPE = 10;
     private static final int USES_SUPERTYPE = 6;
-    private static final int CALLS_CHANGED_METHOD = 5;
+    private static final int USES_CHANGED_MEMBER = 5;
     private static final int IS_SUPERTYPE = 7;
     private static final int TEST_PENALTY = 6;
 
@@ -92,7 +92,7 @@ public final class RelatedFinder {
         return files;
     }
 
-    /** Finds the files that call the methods from which the best direct users call the changed methods. */
+    /** Finds the files that call the methods in which the best direct users use the changed code. */
     private static List<Match> indirect(List<Match> users, List<SourceFile> others, List<RelatedFile> direct) {
         Set<String> known = direct.stream().map(RelatedFile::path).collect(Collectors.toSet());
         List<SourceFile> rest = others.stream().filter(file -> !file.isTest() && !known.contains(file.path())).toList();
@@ -137,12 +137,10 @@ public final class RelatedFinder {
             return;
         }
         match.words.addAll(names);
-        for (String method : change.methods()) {
-            if (ChangedCode.calls(match.file.text(), method)) {
-                match.called.add(method);
-                score += CALLS_CHANGED_METHOD;
-                match.words.add(method);
-            }
+        for (String name : change.usedBy(match.file, names)) {
+            match.called.add(name);
+            score += USES_CHANGED_MEMBER;
+            match.words.add(name);
         }
         match.add(match.file.isTest() ? score - TEST_PENALTY : score, change, names.iterator().next());
     }
@@ -209,7 +207,7 @@ public final class RelatedFinder {
         private final Set<String> changedPaths = new LinkedHashSet<>();
         private final Set<String> names = new LinkedHashSet<>();
         private final Set<String> words = new LinkedHashSet<>();
-        /** The changed methods that the file calls. */
+        /** The changed methods and fields that the file uses. */
         private final Set<String> called = new LinkedHashSet<>();
         /** The direct user that connects this file to the change; null when it uses the change itself. */
         private Match through;

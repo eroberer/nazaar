@@ -111,7 +111,7 @@ These values in `application.yml` control the requests:
 
 | Setting under `app.review` | Meaning |
 | --- | --- |
-| `max-request-length` | The most characters per request. A larger pull request is split. Lower it for a small model. |
+| `max-request-length` | The most characters per request. The default, 300000, is roughly 75000 to 100000 tokens. A larger pull request is split. Lower it for a small model. |
 | `max-related-length` | The most characters of related classes per request. Lower is faster, higher can find more regressions. |
 | `parallel-requests` | How many requests run at the same time. Try 1 if your LLM serves only one at a time. |
 | `time-limit` | How long to wait for the model. |
@@ -165,9 +165,11 @@ Bitbucket, Bifrost or a proxy between them. If you set `logging.config` to your 
 ## What the model sees
 
 - The changed lines, and the changed files in full.
+- Where the pull request uses the names it adds, such as a new constant that another changed class uses. When a large
+  pull request is split, each request also gets the changes in the files that belong to it.
 - Related files that did not change: those that use the changed code, where regressions show up, and those that the
   changed code uses. Nazaar also goes one step further: when `InvoiceService` calls the changed method, it includes the
-  classes that call `InvoiceService` for it. It looks for type and method names in the target branch and does not
+  classes that call `InvoiceService` for it. It looks for type, method and field names in the target branch and does not
   compile the code, so it can miss calls made through reflection, configuration, a longer chain or another repository.
 - The skills.
 
@@ -183,6 +185,9 @@ change the rules it is reviewed by. A skill is named after its folder. For examp
 Use SLF4J for logging. Never use System.out.
 Never log personal data.
 ```
+
+Skills may fill half of a request. When they are longer, the page names those that were left out. Raise
+`max-request-length` then, if your model can read more.
 
 To add skills that apply to every project, set `app.skills-folder` in `application.yml` to a folder on the computer that
 runs Nazaar.
@@ -214,7 +219,7 @@ This repository is public. Never commit tokens, company addresses or company ski
 | --- | --- |
 | `pullrequest` | The pull request link and data, and the sample |
 | `bitbucket` | Reads from Bitbucket |
-| `related` | Finds the unchanged files that matter for a change |
+| `related` | Finds the unchanged files that matter for a change, and how the changed files depend on each other |
 | `bifrost` | Writes the request to the model and reads its answer |
 | `review` | Brings together the pull request, skills and findings |
 | `web` | The page |

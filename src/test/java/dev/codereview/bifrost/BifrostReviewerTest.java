@@ -118,6 +118,61 @@ class BifrostReviewerTest {
                 .doesNotContain("Huge.java", "other text");
     }
 
+    private static final String CODES = "class ErrorCodes {\n    static final String LIMIT_EXCEEDED = \"E7\";\n}\n";
+    private static final String SERVICE = "class OrderService {\n    void check() {\n"
+            + "        throw new ShopException(ErrorCodes.LIMIT_EXCEEDED);\n    }\n}\n";
+    private static final ChangedFile CODES_CHANGE = file("shop/ErrorCodes.java",
+            "@@ -1,2 +1,3 @@\n class ErrorCodes {\n+    static final String LIMIT_EXCEEDED = \"E7\";\n }\n", CODES);
+    private static final ChangedFile SERVICE_CHANGE = file("shop/OrderService.java", "@@ -2,2 +2,3 @@\n     void check() {\n"
+            + "+        throw new ShopException(ErrorCodes.LIMIT_EXCEEDED);\n     }\n", SERVICE);
+    private static final String USE = "- LIMIT_EXCEEDED (shop/ErrorCodes.java line 2) is used in\n"
+            + "    shop/OrderService.java line 3: throw new ShopException(ErrorCodes.LIMIT_EXCEEDED);";
+
+    @Test
+    void tellsWhereANewConstantIsUsed() {
+        review(60_000, address, CODES_CHANGE, small("Between.java"), SERVICE_CHANGE);
+
+        assertThat(requests).hasSize(1);
+        assertThat(message(0, 0)).contains("never report that something is unused");
+        assertThat(message(0, 1)).contains(USE).doesNotContain("Other files that this pull request also changes");
+        assertThat(message(0, 1).indexOf("=== File: shop/OrderService.java"))
+                .isLessThan(message(0, 1).indexOf("=== File: Between.java"));
+    }
+
+    @Test
+    void showsTheOtherChangedClassWhenThePullRequestIsSplit() {
+        String filler = "// filler\n".repeat(1_000);
+        ChangedFile codes = file(CODES_CHANGE.path(), CODES_CHANGE.diff(), CODES + filler);
+        ChangedFile service = file(SERVICE_CHANGE.path(), SERVICE_CHANGE.diff(), SERVICE + filler);
+        check = true;
+        model = question -> question.contains("Check these findings") ? "{\"wrong\": []}"
+                : "{\"findings\": [{\"file\": \"shop/ErrorCodes.java\", \"comment\": \"Unused.\"}]}";
+
+        review(30_000, address, codes, service);
+
+        List<String> questions = requests.stream().map(r -> r.path("messages").get(1).path("content").asString())
+                .filter(question -> question.contains("=== File: shop/ErrorCodes.java")).toList();
+        assertThat(questions).hasSize(2).allSatisfy(question -> assertThat(question)
+                .doesNotContain("=== File: shop/OrderService.java").contains(USE,
+                        "Also changed, but reviewed separately: shop/OrderService.java",
+                        "    3 +        throw new ShopException(ErrorCodes.LIMIT_EXCEEDED);"));
+        assertThat(requests).allSatisfy(request -> assertThat(
+                request.path("messages").get(0).path("content").asString().length()
+                        + request.path("messages").get(1).path("content").asString().length()).isLessThanOrEqualTo(30_000));
+    }
+
+    @Test
+    void usesLongSkillsAndNamesOnlyThoseThatDoNotFit() {
+        List<ProjectSkill> skills = List.of(new ProjectSkill("long", "L".repeat(100_000)),
+                new ProjectSkill("huge", "H".repeat(100_000)), new ProjectSkill("short", "S".repeat(100)));
+
+        new BifrostReviewer(300_000, 80_000, 3, Duration.ofSeconds(20), check).review(pullRequest(small("A.java")),
+                skills, Language.TURKISH, settings(address), warnings, progress::add, soFar::add);
+
+        assertThat(message(0, 0)).contains("Project skill \"long\"", "Project skill \"short\"");
+        assertThat(warnings).singleElement().asString().contains("too long to use: huge.");
+    }
+
     @Test
     void asksOnceMoreWhenTheAnswerIsNotJson() {
         model = question -> question.contains("Answer only with the JSON") ? NOTHING_FOUND : "Looks good!";
@@ -184,8 +239,8 @@ class BifrostReviewerTest {
 
     @Test
     void joinsTheSummariesOfAllParts() {
-        model = question -> question.contains("A.java") ? "{\"summary\": \"Adds A.\", \"effort\": \"HIGH\", \"findings\": []}"
-                : question.contains("B.java") ? "{\"summary\": \"Adds B.\", \"effort\": \"LOW\", \"findings\": []}"
+        model = question -> question.contains("=== File: A.java") ? "{\"summary\": \"Adds A.\", \"effort\": \"HIGH\", \"findings\": []}"
+                : question.contains("=== File: B.java") ? "{\"summary\": \"Adds B.\", \"effort\": \"LOW\", \"findings\": []}"
                 : "{\"summary\": \"Adds A and B.\"}";
         assertThat(overviewOfTwoParts()).isEqualTo(new Overview("Adds A and B.", Overview.Effort.HIGH));
 
@@ -223,7 +278,7 @@ class BifrostReviewerTest {
 
     @Test
     void keepsTheOtherPartsWhenOneFails() {
-        model = question -> question.contains("Bad.java") ? "?" : "{\"findings\": [{\"file\": \"Good.java\", "
+        model = question -> question.contains("=== File: Bad.java") ? "?" : "{\"findings\": [{\"file\": \"Good.java\", "
                 + "\"comment\": \"Found.\"}]}";
 
         List<Finding> findings = review(300, address, small("Good.java"), small("Bad.java"));
