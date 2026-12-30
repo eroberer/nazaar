@@ -13,7 +13,7 @@ app:
   # The name shown on the page and in the browser tab.
   name: Nazaar
   # Shown at the bottom of the page. The same as in pom.xml.
-  version: "1.0.7"
+  version: "1.0.8"
   # Fills in Settings on the page. Tokens and keys are entered only there.
   defaults:
     bitbucket-url: ""
