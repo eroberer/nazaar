@@ -107,6 +107,13 @@ In Settings, enter the Bifrost address and the API key. Nazaar then asks Bifrost
 pick one from the list. When Bifrost does not list its models, type the name as Bifrost knows it, such as
 `provider/model-name`. For a review, Nazaar calls `/v1/chat/completions`. It sends the key as a bearer token.
 
+- **Slow model:** Nazaar asks for the answer in pieces, so that a proxy does not close a quiet connection. The whole
+  review may take `app.review.time-limit`, ten minutes by default. The list of models may take one minute.
+- **Lost connection:** Nazaar sends the request once more, then tells you what went wrong.
+- **Usage limit (429):** Nazaar waits as long as Bifrost asks, or 5, 10, 20 and 40 seconds, and tries again within the time
+  limit. If this happens often, lower `app.review.parallel-requests` and `app.review.max-reviews`. Both together decide
+  how many requests reach Bifrost at once: nine by default.
+
 The code of the pull request goes to that model. Make sure your company allows this for the model you choose.
 
 These values in `application.yml` control the requests:

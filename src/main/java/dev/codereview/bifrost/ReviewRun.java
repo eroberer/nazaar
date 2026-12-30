@@ -109,7 +109,12 @@ final class ReviewRun {
         } catch (ExecutionException e) {
             throw new IllegalStateException(e.getCause());
         } finally {
+            // From here on, requests fail because they are stopped. That must not look like a problem with Bifrost.
+            synchronized (this) {
+                ended = true;
+            }
             executor.shutdownNow();
+            client.stop();
         }
         return end(timeLimit, warnings);
     }
@@ -127,6 +132,9 @@ final class ReviewRun {
             failure = known(e);
         }
         synchronized (this) {
+            if (ended) {
+                return;
+            }
             if (answer != null) {
                 state.findings = answer.findings();
                 state.overview = answer.overview();
@@ -185,6 +193,9 @@ final class ReviewRun {
             }
         }
         synchronized (this) {
+            if (ended) {
+                return;
+            }
             state.findings = kept;
             state.removed = removed;
             state.checked = failure == null;
@@ -207,6 +218,9 @@ final class ReviewRun {
                     client.ask(ReviewPrompt.joinSummaries(language), ReviewPrompt.summaries(summaries)));
             if (joined != null) {
                 synchronized (this) {
+                    if (ended) {
+                        return;
+                    }
                     overview = joined.effort() == null ? new Overview(joined.text(), effort(summaries)) : joined;
                     tellUser();
                 }
@@ -231,9 +245,6 @@ final class ReviewRun {
     }
 
     private void tellUser() {
-        if (ended) {
-            return;
-        }
         int done = (int) parts.stream().filter(PartState::isDone).count();
         boolean checking = parts.stream().anyMatch(state -> state.reviewed && !state.checked && state.failure == null);
         progress.accept(done == parts.size() && checking ? Progress.checkingFindings()
@@ -254,7 +265,6 @@ final class ReviewRun {
 
     /** Keeps what succeeded, and warns about the rest. Fails only when no part could be reviewed. */
     private synchronized Review end(Duration timeLimit, List<Text> warnings) {
-        ended = true;
         ReviewException tooSlow = new ReviewException(Text.of("error.model.slow", timeLimit.toSeconds()));
         for (PartState state : parts) {
             if (state.failure == null && !state.checked) {

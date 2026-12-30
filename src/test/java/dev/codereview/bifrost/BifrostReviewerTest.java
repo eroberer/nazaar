@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import dev.codereview.ConnectionSettings;
 import dev.codereview.Language;
@@ -28,8 +29,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,6 +60,8 @@ class BifrostReviewerTest {
     private boolean check;
     private int status = 200;
     private String errorBody = "{}";
+    /** Answers in place of the usual answer when it is set. */
+    private HttpHandler handler;
     private HttpServer server;
     private String address;
 
@@ -300,6 +307,126 @@ class BifrostReviewerTest {
     }
 
     @Test
+    void joinsAnAnswerThatArrivesInPieces() {
+        handler = exchange -> stream(exchange, true, "{\"findings\": [{\"file\": \"A.java\", ", "\"comment\": \"Şu sec",
+                "ret-key.\"}]}");
+
+        assertThat(review(60_000, address, small("A.java"))).extracting(Finding::comment).containsExactly("Şu ***.");
+        assertThat(requests.get(0).path("stream").asBoolean()).isTrue();
+    }
+
+    @Test
+    void asksForTheWholeAnswerWhenTheModelCannotSendPieces() {
+        handler = exchange -> {
+            if (requests.get(requests.size() - 1).has("stream")) {
+                reply(exchange, 400, "{\"error\": {\"message\": \"Streaming is not supported\"}}");
+            } else {
+                stream(exchange, true, NOTHING_FOUND);
+            }
+        };
+
+        assertThat(review(60_000, address, small("A.java"))).isEmpty();
+        assertThat(requests).hasSize(2);
+    }
+
+    @Test
+    void sendsARequestOnceMoreWhenTheConnectionBreaks() {
+        handler = exchange -> stream(exchange, requests.size() > 1, NOTHING_FOUND);
+
+        assertThat(review(60_000, address, small("A.java"))).isEmpty();
+        assertThat(requests).hasSize(2);
+
+        handler = exchange -> stream(exchange, false, NOTHING_FOUND);
+        assertThatThrownBy(() -> review(60_000, address, small("A.java"))).isInstanceOf(ReviewException.class)
+                .hasMessageContaining("was cut");
+        assertThat(requests).hasSize(4);
+    }
+
+    @Test
+    void waitsAtAUsageLimitAsLongAsTheServerAsks() {
+        handler = exchange -> {
+            if (requests.size() == 1) {
+                exchange.getResponseHeaders().set("Retry-After", "1");
+                reply(exchange, 429, "{}");
+            } else {
+                stream(exchange, true, NOTHING_FOUND);
+            }
+        };
+        long start = System.nanoTime();
+
+        assertThat(review(60_000, address, small("A.java"))).isEmpty();
+        assertThat(requests).hasSize(2);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isGreaterThan(Duration.ofMillis(950));
+    }
+
+    @Test
+    void explainsAnErrorInTheMiddleOfAnAnswer() {
+        handler = exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write("data: {\"error\": {\"message\": \"out of memory\"}}\n\n".getBytes(StandardCharsets.UTF_8));
+            exchange.close();
+        };
+
+        assertThatThrownBy(() -> review(60_000, address, small("A.java"))).hasMessageContaining("(500): out of memory");
+    }
+
+    @Test
+    void saysThatTheServerCannotBeReached() {
+        server.stop(0);
+
+        assertThatThrownBy(() -> review(60_000, address, small("A.java"))).hasMessageContaining("Could not reach Bifrost");
+    }
+
+    @Test
+    void stopsAnAnswerThatIsStillArriving() throws Exception {
+        CountDownLatch stopped = new CountDownLatch(1);
+        handler = exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            try {
+                for (int i = 0; i < 100; i++) {
+                    exchange.getResponseBody().write(piece("x").getBytes(StandardCharsets.UTF_8));
+                    exchange.getResponseBody().flush();
+                    Thread.sleep(50);
+                }
+            } catch (IOException | InterruptedException e) {
+                stopped.countDown();
+            }
+        };
+
+        assertThatThrownBy(() -> reviewWithin(Duration.ofMillis(500))).hasMessageContaining("did not finish within");
+        assertThat(stopped.await(3, TimeUnit.SECONDS)).isTrue();
+    }
+
+    private void reviewWithin(Duration timeLimit) {
+        new BifrostReviewer(60_000, 20_000, 3, timeLimit, check).review(pullRequest(small("A.java")), List.of(),
+                Language.TURKISH, settings(address), warnings, progress::add, soFar::add);
+    }
+
+    private static String piece(String content) {
+        return "data: " + OutgoingHttp.JSON.writeValueAsString(
+                Map.of("choices", List.of(Map.of("delta", Map.of("content", content))))) + "\n\n";
+    }
+
+    private static void stream(HttpExchange exchange, boolean complete, String... pieces) throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+        exchange.sendResponseHeaders(200, 0);
+        String body = ": hello\n\n" + Stream.of(pieces).map(BifrostReviewerTest::piece).collect(Collectors.joining())
+                + (complete ? "data: [DONE]\n\n" : "");
+        exchange.getResponseBody().write(body.getBytes(StandardCharsets.UTF_8));
+        exchange.close();
+    }
+
+    private static void reply(HttpExchange exchange, int code, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(code, bytes.length);
+        exchange.getResponseBody().write(bytes);
+        exchange.close();
+    }
+
+    @Test
     void listsTheModelsOfAllPages() {
         server.createContext("/v1/models", exchange -> {
             String page = exchange.getRequestURI().getRawQuery();
@@ -324,9 +451,11 @@ class BifrostReviewerTest {
             return NOTHING_FOUND;
         };
 
-        assertThatThrownBy(() -> new BifrostReviewer(60_000, 20_000, 3, Duration.ofMillis(300), check)
-                .review(pullRequest(small("A.java")), List.of(), Language.TURKISH, settings(address), warnings, progress::add, soFar::add))
-                .isInstanceOf(ReviewException.class);
+        // Several times, because stopping the request must never win the race and look like a lost connection.
+        for (int i = 0; i < 15; i++) {
+            assertThatThrownBy(() -> reviewWithin(Duration.ofMillis(100))).isInstanceOf(ReviewException.class)
+                    .hasMessageContaining("did not finish within");
+        }
     }
 
     private List<Finding> review(int maxLength, String url, ChangedFile... files) {
@@ -361,6 +490,12 @@ class BifrostReviewerTest {
         JsonNode request = OutgoingHttp.JSON.readTree(exchange.getRequestBody().readAllBytes());
         requests.add(request);
         headers.add(exchange.getRequestHeaders().getFirst("Authorization"));
+        if (handler != null) {
+            handler.handle(exchange);
+            return;
+        }
+        // Longer than any review, so that nothing waits for it.
+        exchange.getResponseHeaders().set("Retry-After", "3600");
         String body = status != 200 ? errorBody : OutgoingHttp.JSON.writeValueAsString(Map.of("choices", List.of(
                 Map.of("message", Map.of("role", "assistant", "content",
                         model.apply(request.path("messages").get(1).path("content").asString()))))));

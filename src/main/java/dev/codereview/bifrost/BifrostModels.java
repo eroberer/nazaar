@@ -9,6 +9,6 @@ import org.springframework.stereotype.Component;
 public class BifrostModels {
 
     public List<String> list(ConnectionSettings settings) {
-        return new BifrostClient(settings, BifrostClient.SHORT).models();
+        return BifrostClient.forModels(settings).models();
     }
 }

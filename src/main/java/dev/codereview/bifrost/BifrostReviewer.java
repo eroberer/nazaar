@@ -64,7 +64,7 @@ public class BifrostReviewer {
     public Review review(PullRequest pullRequest, List<ProjectSkill> skills, Language language,
                          ConnectionSettings settings, List<Text> warnings, Consumer<Progress> progress,
                          Consumer<Review> soFar) {
-        BifrostClient client = new BifrostClient(settings, timeLimit);
+        BifrostClient client = BifrostClient.forReview(settings, timeLimit);
         // Skills go along with every request and may fill half of it. The findings to check get a tenth. The changes get
         // most of what is left, and the rest is for what they have to do with other files.
         String instructions = ReviewPrompt.instructions(skills, language, maxRequestLength / 2, warnings);

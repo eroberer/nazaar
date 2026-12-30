@@ -1,7 +1,13 @@
 package dev.codereview;
 
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.List;
 import java.util.stream.Stream;
 import javax.net.ssl.SSLException;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -50,10 +56,38 @@ public final class OutgoingHttp {
                 });
     }
 
-    /** Explains why a server could not be reached, in words for the user. */
+    /** What went wrong with a connection. */
+    public enum Problem {
+        CERTIFICATE("error.certificate"), UNREACHABLE("error.unreachable"), SLOW("error.slow"), BROKEN("error.broken");
+
+        private final String key;
+
+        Problem(String key) {
+            this.key = key;
+        }
+
+        /** Whether the same request may well succeed right away. */
+        public boolean mayPass() {
+            return this == UNREACHABLE || this == BROKEN;
+        }
+    }
+
+    public static Problem problem(Exception e) {
+        List<Throwable> causes = Stream.iterate((Throwable) e, cause -> cause != null, Throwable::getCause).toList();
+        if (causes.stream().anyMatch(SSLException.class::isInstance)) {
+            return Problem.CERTIFICATE;
+        }
+        // Java also reports an unknown host name as a ConnectException.
+        if (causes.stream().anyMatch(cause -> cause instanceof ConnectException
+                || cause instanceof HttpConnectTimeoutException || cause instanceof UnknownHostException
+                || cause instanceof NoRouteToHostException)) {
+            return Problem.UNREACHABLE;
+        }
+        return causes.stream().anyMatch(HttpTimeoutException.class::isInstance) ? Problem.SLOW : Problem.BROKEN;
+    }
+
+    /** Explains why there was no answer from a server, in words for the user. */
     public static ReviewException unreachable(String server, Exception e) {
-        boolean certificate = Stream.iterate((Throwable) e, cause -> cause != null, Throwable::getCause)
-                .anyMatch(SSLException.class::isInstance);
-        return new ReviewException(Text.of(certificate ? "error.certificate" : "error.unreachable", server), e);
+        return new ReviewException(Text.of(problem(e).key, server), e);
     }
 }
