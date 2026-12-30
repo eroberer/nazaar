@@ -1,0 +1,318 @@
+package dev.codereview.bifrost;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import dev.codereview.ConnectionSettings;
+import dev.codereview.Language;
+import dev.codereview.OutgoingHttp;
+import dev.codereview.ReviewException;
+import dev.codereview.Text;
+import dev.codereview.pullrequest.PullRequest;
+import dev.codereview.pullrequest.PullRequest.Change;
+import dev.codereview.pullrequest.PullRequest.ChangedFile;
+import dev.codereview.pullrequest.PullRequest.ProjectSkill;
+import dev.codereview.pullrequest.PullRequest.RelatedFile;
+import dev.codereview.pullrequest.PullRequestRef;
+import dev.codereview.review.Finding;
+import dev.codereview.review.Overview;
+import dev.codereview.review.Progress;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.function.Function;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.JsonNode;
+
+class BifrostReviewerTest {
+
+    private static final String NOTHING_FOUND = "{\"findings\": []}";
+
+    private static final String TWO_FINDINGS = "{\"findings\": [{\"file\": \"A.java\", \"comment\": \"First.\"}, "
+            + "{\"file\": \"A.java\", \"comment\": \"Second.\"}]}";
+
+    private final List<JsonNode> requests = new CopyOnWriteArrayList<>();
+    private final List<String> headers = new CopyOnWriteArrayList<>();
+    private final List<Text> warnings = new ArrayList<>();
+    private final List<Progress> progress = new ArrayList<>();
+    private final List<BifrostReviewer.Review> soFar = new ArrayList<>();
+    private List<RelatedFile> related = List.of();
+    private Function<String, String> model = question -> NOTHING_FOUND;
+    private boolean check;
+    private int status = 200;
+    private String errorBody = "{}";
+    private HttpServer server;
+    private String address;
+
+    @BeforeEach
+    void start() throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(Executors.newCachedThreadPool());
+        server.createContext("/v1/chat/completions", this::answer);
+        server.start();
+        address = "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    @AfterEach
+    void stop() {
+        server.stop(0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/", "/v1", "/v1/"})
+    void sendsTheChangesFileAndSkills(String ending) {
+        model = question -> "{\"findings\": [{\"category\": \"CRITICAL\", \"file\": \"A.java\", \"line\": 5, "
+                + "\"comment\": \"Bad.\"}]}";
+
+        List<Finding> findings = review(60_000, address + ending,
+                file("A.java", "@@ -4,2 +4,2 @@\n a\n-old\n+new\n", "whole file"));
+
+        assertThat(findings).extracting(Finding::comment).containsExactly("Bad.");
+        assertThat(headers).containsExactly("Bearer secret-key");
+        assertThat(requests.get(0).path("model").asString()).isEqualTo("company/model");
+        assertThat(message(0, 0)).contains("Project skill \"logging\"", "Use SLF4J", "comment, details and action in Turkish")
+                .doesNotContain("{language}");
+        assertThat(message(0, 1)).contains("Add lookup", "    4  a\n      -old\n    5 +new\n", "whole file");
+        assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    void splitsALargePullRequestAndLeavesNothingOut() {
+        ChangedFile large = file("Large.java", "@@ -0,0 +1,400 @@\n" + "+line of code\n".repeat(400), "x".repeat(5_000));
+
+        review(3_000, address, large, file("Small.java", "@@ -1,0 +1,1 @@\n+small\n", null));
+
+        assertThat(requests).hasSizeGreaterThan(3);
+        String sent = String.join("", requests.stream().map(r -> r.path("messages").get(1).path("content").asString()).toList());
+        assertThat(sent.split("\\+line of code", -1)).hasSize(401);
+        assertThat(sent).contains("+small", "  400 +line of code");
+        assertThat(warnings).singleElement().asString().contains("only the changed lines", "Large.java");
+    }
+
+    @Test
+    void sendsRelatedFilesOnlyWithTheChangesTheyBelongTo() {
+        RelatedFile first = new RelatedFile("First.java", Text.of("related.uses", "A"), "first text", Set.of("A.java"));
+        RelatedFile huge = new RelatedFile("Huge.java", Text.of("related.uses", "A"), "x".repeat(60_000), Set.of("A.java"));
+        RelatedFile other = new RelatedFile("Other.java", Text.of("related.uses", "Z"), "other text", Set.of("Z.java"));
+        related = List.of(huge, first, other);
+
+        BifrostReviewer.Review review = new BifrostReviewer(60_000, 20_000, 3, Duration.ofSeconds(20), check)
+                .review(pullRequest(small("A.java")), List.of(), Language.TURKISH, settings(address), warnings, progress::add, soFar::add);
+
+        assertThat(review.related()).containsExactly(first);
+        assertThat(message(0, 1)).contains("not changed: First.java (Uses A)", "first text")
+                .doesNotContain("Huge.java", "other text");
+    }
+
+    @Test
+    void asksOnceMoreWhenTheAnswerIsNotJson() {
+        model = question -> question.contains("Answer only with the JSON") ? NOTHING_FOUND : "Looks good!";
+
+        assertThat(review(60_000, address, small("A.java"))).isEmpty();
+        assertThat(requests).hasSize(2);
+    }
+
+    @Test
+    void removesFindingsThatTheCheckFindsWrong() {
+        check = true;
+        model = question -> question.contains("Check these findings")
+                ? "{\"wrong\": [{\"number\": 1, \"reason\": \"Already handled.\"}]}" : TWO_FINDINGS;
+
+        BifrostReviewer.Review review = reviewAll(small("A.java"));
+
+        assertThat(review.findings()).extracting(Finding::comment).containsExactly("Second.");
+        assertThat(review.removed()).singleElement().satisfies(removed -> {
+            assertThat(removed.finding().comment()).isEqualTo("First.");
+            assertThat(removed.reason()).isEqualTo("Already handled.");
+        });
+        assertThat(message(1, 1)).startsWith(message(0, 1)).contains("\"number\":2", "Second.");
+        assertThat(progress).containsExactly(Progress.waitingForModel(0, 1), Progress.checkingFindings(),
+                Progress.waitingForModel(1, 1));
+        assertThat(soFar.get(0).findings()).hasSize(2).containsExactlyInAnyOrderElementsOf(soFar.get(0).unchecked());
+        assertThat(review.unchecked()).isEmpty();
+        assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    void doesNotCheckWhenNothingWasFoundOrTheCheckIsOff() {
+        check = true;
+        reviewAll(small("A.java"));
+        check = false;
+        model = question -> TWO_FINDINGS;
+        reviewAll(small("A.java"));
+
+        assertThat(requests).hasSize(2);
+    }
+
+    @Test
+    void keepsTheFindingsWhenTheCheckFails() {
+        check = true;
+        model = question -> question.contains("Check these findings") ? "They look fine." : TWO_FINDINGS;
+
+        assertThat(reviewAll(small("A.java")).findings()).hasSize(2);
+        assertThat(warnings).singleElement().asString().contains("not checked a second time: A.java");
+    }
+
+    @Test
+    void keepsTheFindingsWhenTheCheckTakesTooLong() {
+        check = true;
+        model = question -> {
+            if (question.contains("Check these findings")) {
+                pause();
+            }
+            return TWO_FINDINGS;
+        };
+
+        assertThat(new BifrostReviewer(60_000, 20_000, 3, Duration.ofSeconds(2), check).review(pullRequest(small("A.java")),
+                List.of(), Language.TURKISH, settings(address), warnings, progress::add, soFar::add).findings()).hasSize(2);
+        assertThat(warnings).singleElement().asString().contains("not checked a second time");
+    }
+
+    @Test
+    void joinsTheSummariesOfAllParts() {
+        model = question -> question.contains("A.java") ? "{\"summary\": \"Adds A.\", \"effort\": \"HIGH\", \"findings\": []}"
+                : question.contains("B.java") ? "{\"summary\": \"Adds B.\", \"effort\": \"LOW\", \"findings\": []}"
+                : "{\"summary\": \"Adds A and B.\"}";
+        assertThat(overviewOfTwoParts()).isEqualTo(new Overview("Adds A and B.", Overview.Effort.HIGH));
+
+        Function<String, String> parts = model;
+        model = question -> question.contains(".java") ? parts.apply(question) : "?";
+        assertThat(overviewOfTwoParts()).isEqualTo(new Overview("Adds A. Adds B.", Overview.Effort.HIGH));
+    }
+
+    private Overview overviewOfTwoParts() {
+        return new BifrostReviewer(300, 20_000, 3, Duration.ofSeconds(20), check).review(
+                pullRequest(small("A.java"), small("B.java")), List.of(), Language.TURKISH, settings(address), warnings, progress::add, soFar::add)
+                .overview();
+    }
+
+    private BifrostReviewer.Review reviewAll(ChangedFile... files) {
+        return new BifrostReviewer(60_000, 20_000, 3, Duration.ofSeconds(20), check)
+                .review(pullRequest(files), List.of(), Language.TURKISH, settings(address), warnings, progress::add, soFar::add);
+    }
+
+    private static void pause() {
+        try {
+            Thread.sleep(5_000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
+    void neverReportsAnUnreadableAnswerAsNoProblems() {
+        model = question -> "Looks good!";
+
+        assertThatThrownBy(() -> review(60_000, address, small("A.java"))).isInstanceOf(ReviewException.class)
+                .hasMessageContaining("expected form");
+    }
+
+    @Test
+    void keepsTheOtherPartsWhenOneFails() {
+        model = question -> question.contains("Bad.java") ? "?" : "{\"findings\": [{\"file\": \"Good.java\", "
+                + "\"comment\": \"Found.\"}]}";
+
+        List<Finding> findings = review(300, address, small("Good.java"), small("Bad.java"));
+
+        assertThat(findings).hasSize(1);
+        assertThat(warnings).anyMatch(warning -> warning.toString().startsWith("Not reviewed: Bad.java."));
+        assertThat(progress).containsExactly(Progress.waitingForModel(0, 2), Progress.waitingForModel(1, 2),
+                Progress.waitingForModel(2, 2));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"401, API key", "429, usage limit", "302, another address", "400, model not found: ***"})
+    void explainsRefusedRequestsWithoutTheKey(int code, String message) {
+        status = code;
+        errorBody = "{\"error\": {\"message\": \"model not found: secret-key\"}}";
+
+        assertThatThrownBy(() -> review(60_000, address, small("A.java"))).isInstanceOf(ReviewException.class)
+                .hasMessageContaining(message).hasMessageNotContaining("secret-key");
+    }
+
+    @Test
+    void listsTheModelsOfAllPages() {
+        server.createContext("/v1/models", exchange -> {
+            String page = exchange.getRequestURI().getRawQuery();
+            byte[] body = (page == null ? "{\"data\": [{\"id\": \"b/two\"}, {\"id\": \"a/one\"}], \"next_page_token\": \"x&y\"}"
+                    : page.equals("page_token=x%26y") ? "{\"data\": [{\"id\": \"c/three\"}]}" : "{}")
+                    .getBytes(StandardCharsets.UTF_8);
+            headers.add(exchange.getRequestHeaders().getFirst("Authorization"));
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+
+        assertThat(new BifrostModels().list(settings(address + "/v1"))).containsExactly("a/one", "b/two", "c/three");
+        assertThat(headers).containsExactly("Bearer secret-key", "Bearer secret-key");
+    }
+
+    @Test
+    void stopsWaitingAtTheTimeLimit() {
+        model = question -> {
+            pause();
+            return NOTHING_FOUND;
+        };
+
+        assertThatThrownBy(() -> new BifrostReviewer(60_000, 20_000, 3, Duration.ofMillis(300), check)
+                .review(pullRequest(small("A.java")), List.of(), Language.TURKISH, settings(address), warnings, progress::add, soFar::add))
+                .isInstanceOf(ReviewException.class);
+    }
+
+    private List<Finding> review(int maxLength, String url, ChangedFile... files) {
+        List<ProjectSkill> skills = maxLength < 1_000 ? List.of() : List.of(new ProjectSkill("logging", "Use SLF4J"));
+        return new BifrostReviewer(maxLength, 20_000, 3, Duration.ofSeconds(20), check)
+                .review(pullRequest(files), skills, Language.TURKISH, settings(url), warnings, progress::add, soFar::add).findings();
+    }
+
+    private PullRequest pullRequest(ChangedFile... files) {
+        PullRequestRef ref = PullRequestRef.parse("https://git.example.com/projects/SHOP/repos/orders/pull-requests/7");
+        return new PullRequest(ref, "Add lookup", "", "Ayşe", "x", "main", List.of(files), List.of(), List.of(), related,
+                List.of(), true);
+    }
+
+    private static ConnectionSettings settings(String url) {
+        return new ConnectionSettings("", "", url, "secret-key", "company/model");
+    }
+
+    private static ChangedFile small(String path) {
+        return file(path, "@@ -1,0 +1,1 @@\n+code\n", null);
+    }
+
+    private static ChangedFile file(String path, String diff, String content) {
+        return new ChangedFile(path, path, Change.CHANGED, diff, content);
+    }
+
+    private String message(int request, int index) {
+        return requests.get(request).path("messages").get(index).path("content").asString();
+    }
+
+    private void answer(HttpExchange exchange) throws IOException {
+        JsonNode request = OutgoingHttp.JSON.readTree(exchange.getRequestBody().readAllBytes());
+        requests.add(request);
+        headers.add(exchange.getRequestHeaders().getFirst("Authorization"));
+        String body = status != 200 ? errorBody : OutgoingHttp.JSON.writeValueAsString(Map.of("choices", List.of(
+                Map.of("message", Map.of("role", "assistant", "content",
+                        model.apply(request.path("messages").get(1).path("content").asString()))))));
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(status, bytes.length);
+        exchange.getResponseBody().write(bytes);
+        exchange.close();
+    }
+}

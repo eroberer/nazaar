@@ -1,0 +1,45 @@
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+      - run: mvn -B verify
+
+  # Runs only for a version tag, such as v1.0.0.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: mvn -B package -DskipTests
+      - name: Publish the download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir nazaar
+          cp -r target/nazaar.jar release/application.yml README.md LICENSE THIRD-PARTY-NOTICES.md licenses docs nazaar/
+          zip -r "nazaar-$GITHUB_REF_NAME.zip" nazaar
+          gh release create "$GITHUB_REF_NAME" "nazaar-$GITHUB_REF_NAME.zip" --title "Nazaar $GITHUB_REF_NAME" --generate-notes

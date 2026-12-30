@@ -1,0 +1,14 @@
+target/
+.idea/
+*.iml
+.vscode/
+.env
+
+# Local settings and company skills. The repository is public, so they must stay out of it.
+/application*.yml
+/application*.properties
+/config/
+/skills/
+/repositories/
+/reviews/
+*.log

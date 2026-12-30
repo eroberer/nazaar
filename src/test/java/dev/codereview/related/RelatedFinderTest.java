@@ -1,0 +1,140 @@
+package dev.codereview.related;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.codereview.pullrequest.PullRequest.Change;
+import dev.codereview.pullrequest.PullRequest.ChangedFile;
+import dev.codereview.pullrequest.PullRequest.RelatedFile;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class RelatedFinderTest {
+
+    private static final String SERVICE = "src/main/java/shop/order/OrderService.java";
+    private static final String SERVICE_TEXT = """
+            package shop.order;
+            import shop.customer.CustomerRepository;
+            public class OrderService implements Orders {
+                private final CustomerRepository customers;
+                public void cancel(Order order) {
+                    customers.load(order.getCustomerId());
+                    order.setStatus(CANCELLED);
+                }
+            }
+            """;
+    private static final String SERVICE_DIFF = """
+            @@ -5,4 +5,3 @@
+                 public void cancel(Order order) {
+            -        checkNotShipped(order);
+                     customers.load(order.getCustomerId());
+                     order.setStatus(CANCELLED);
+            """;
+
+    private final Map<String, String> sources = new HashMap<>();
+
+    @Test
+    void findsBothDirectionsAndTheMostRelevantFirst() {
+        add("shop/web/OrderController.java", "package shop.web;\nimport shop.order.OrderService;\nclass OrderController "
+                + "{ OrderService s; void x() { s.cancel(o); } }");
+        add("shop/web/ReportController.java", "package shop.web;\nimport shop.order.OrderService;\n"
+                + "class ReportController { OrderService s; }");
+        add("shop/customer/CustomerRepository.java", "package shop.customer;\ninterface CustomerRepository {}");
+        add("shop/order/Order.java", "package shop.order;\nclass Order {}");
+        add("shop/Unrelated.java", "package shop;\nclass Unrelated {}");
+
+        assertThat(find(changed(SERVICE, SERVICE_TEXT, SERVICE_DIFF))).extracting(RelatedFinderTest::describe)
+                .containsExactly("OrderController Uses OrderService", "Order Used by OrderService",
+                        "ReportController Uses OrderService", "CustomerRepository Used by OrderService");
+    }
+
+    @Test
+    void findsCallersThatKnowOnlyTheInterface() {
+        add("shop/order/Orders.java", "package shop.order;\npublic interface Orders { void cancel(Order order); }");
+        add("shop/web/CancelJob.java", "package shop.web;\nimport shop.order.Orders;\nclass CancelJob { Orders o; "
+                + "void run() { o.cancel(x); } }");
+
+        assertThat(find(changed(SERVICE, SERVICE_TEXT, SERVICE_DIFF))).extracting(RelatedFinderTest::describe)
+                .containsExactlyInAnyOrder("CancelJob Uses Orders", "Orders Used by OrderService");
+    }
+
+    @Test
+    void findsFilesThatUseTheChangeThroughAnotherClass() {
+        add("shop/invoice/InvoiceService.java", """
+                package shop.invoice;
+                import shop.order.OrderService;
+                class InvoiceService {
+                    OrderService orders;
+                    void refund(Order order) {
+                        orders.cancel(order);
+                    }
+                    void print(Order order) {
+                    }
+                }
+                """);
+        add("shop/web/RefundController.java", "package shop.web;\nimport shop.invoice.InvoiceService;\n"
+                + "class RefundController { InvoiceService i; void x() { i.refund(o); } }");
+        add("shop/web/PrintController.java", "package shop.web;\nimport shop.invoice.InvoiceService;\n"
+                + "class PrintController { InvoiceService i; void x() { i.print(o); } }");
+
+        List<RelatedFile> found = find(changed(SERVICE, SERVICE_TEXT, SERVICE_DIFF));
+
+        assertThat(found).extracting(RelatedFinderTest::describe).containsExactly("InvoiceService Uses OrderService",
+                "RefundController Uses InvoiceService, which uses OrderService");
+        assertThat(found.get(1).changedPaths()).containsExactly(SERVICE);
+    }
+
+    @Test
+    void ignoresATypeWithTheSameNameInAnotherPackage() {
+        add("old/OrderService.java", "package old;\nclass OrderService {}");
+        add("old/OldController.java", "package old;\nclass OldController { OrderService s; }");
+
+        assertThat(find(changed(SERVICE, SERVICE_TEXT, SERVICE_DIFF))).isEmpty();
+    }
+
+    @Test
+    void findsFilesThatStillUseADeletedClass() {
+        sources.put(SERVICE, SERVICE_TEXT);
+        add("shop/web/OrderController.java", "package shop.web;\nimport shop.order.OrderService;\nclass OrderController "
+                + "{ OrderService s; }");
+        String diff = "@@ -1,9 +0,0 @@\n" + SERVICE_TEXT.indent(1).replaceAll("(?m)^ ", "-");
+
+        assertThat(find(new ChangedFile(SERVICE, SERVICE, Change.DELETED, diff, null)))
+                .extracting(RelatedFinderTest::describe).containsExactly("OrderController Uses OrderService");
+    }
+
+    @Test
+    void putsProductionCodeBeforeTests() {
+        String user = "import shop.order.OrderService;\nclass X { OrderService s; }";
+        sources.put("src/test/java/a/ATest.java", "package a;\n" + user);
+        sources.put("src/main/java/b/B.java", "package b;\n" + user);
+
+        assertThat(find(changed(SERVICE, SERVICE_TEXT, SERVICE_DIFF))).extracting(RelatedFile::path)
+                .containsExactly("src/main/java/b/B.java", "src/test/java/a/ATest.java");
+    }
+
+    @Test
+    void shortensALongFileToThePartsThatMatter() {
+        String text = "filler line\n".repeat(1_000) + "service.cancel(order);\n" + "filler line\n".repeat(1_000);
+
+        assertThat(RelatedFinder.excerpt(text, List.of("cancel"), 6_000)).startsWith("...\nfiller")
+                .contains("service.cancel(order);").endsWith("...\n").hasSizeLessThan(300);
+    }
+
+    private void add(String path, String text) {
+        sources.put("src/main/java/" + path, text);
+    }
+
+    private static ChangedFile changed(String path, String text, String diff) {
+        return new ChangedFile(path, path, Change.CHANGED, diff, text);
+    }
+
+    private List<RelatedFile> find(ChangedFile file) {
+        return RelatedFinder.find(List.of(file), sources);
+    }
+
+    private static String describe(RelatedFile file) {
+        return SourceFile.of(file.path(), "").type() + " " + file.reason();
+    }
+}

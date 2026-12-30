@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+  <!-- Keeps tokens and keys out of the log. Do not remove it. -->
+  <turboFilter class="dev.codereview.SecretGuard"/>
+  <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+  <!-- Writes errors without their text, which can quote a secret. It replaces the rule from the file above. -->
+  <conversionRule conversionWord="wEx" class="dev.codereview.ErrorWithoutText"/>
+  <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+  <root level="INFO">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+</configuration>

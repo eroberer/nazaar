@@ -1,0 +1,133 @@
+<th:block xmlns:th="http://www.thymeleaf.org">
+<section th:with="pr=${result.pullRequest}">
+  <p class="notice" th:if="${result.sample}" th:text="#{result.sample}">Sample result.</p>
+
+  <h2 tabindex="-1" th:text="${pr.title}">Title</h2>
+  <p class="meta">
+    <span th:text="|${pr.ref.projectKey}/${pr.ref.repository} #${pr.ref.id}|">team/repo #1</span>
+    <span th:text="${pr.author} ?: #{result.author.unknown}">Author</span>
+    <span th:text="|${pr.sourceBranch} → ${pr.targetBranch}|">a → b</span>
+  </p>
+
+  <p class="saved notice" th:if="${result.saved}">
+    <span>[[#{result.saved.time}]]
+      <time th:datetime="${result.saved.time}" th:text="${result.saved.time}">1 Jan 2026, 10:00</time></span>
+    <span>[[#{result.saved.model}]] [[${result.saved.model}]]</span>
+    <button class="link again" type="button" th:text="#{result.again}">Review again</button>
+  </p>
+
+  <div class="overview" th:if="${result.overview}">
+    <p th:text="${result.overview.text}">Adds an export.</p>
+    <p class="muted" th:if="${result.overview.effort}" th:text="${result.overview.effort.label().in(#locale)}">Low review effort</p>
+  </div>
+
+  <ul class="warnings" th:unless="${result.warnings.isEmpty()}">
+    <li th:each="warning : ${result.warnings}" th:text="${warning.in(#locale)}">Warning</li>
+  </ul>
+
+  <details class="read" data-key="read">
+    <summary>
+      <span th:with="found=${pr.related.size()}, used=${result.related.size()}, skipped=${pr.skipped.size()}"
+            >[[#{result.read.files(${pr.files.size()})}]]<th:block th:if="${found > 0}"
+            >, [[${used == found} ? #{result.read.related(${found})} : #{result.read.related.some(${used}, ${found})}]]</th:block
+            >, [[#{result.read.skills(${result.skills.size()})}]]<th:block th:if="${skipped > 0}"
+            >, [[#{result.read.skipped(${skipped})}]]</th:block></span>
+    </summary>
+    <ul>
+      <li th:each="file : ${pr.files}">
+        <span class="path" th:text="${file.path}">File.java</span>
+        <span class="muted" th:text="|${file.change.label().in(#locale)} +${file.added()} −${file.removed()}|">Changed +1 −1</span>
+      </li>
+      <li class="muted" th:each="path : ${pr.skipped}">
+        <span class="path" th:text="${path}">package-lock.json</span>
+        <span th:text="#{result.skipped}">Skipped</span>
+      </li>
+      <li th:each="file : ${result.related}">
+        <span class="path" th:text="${file.path}">File.java</span>
+        <span class="muted" th:text="${file.reason.in(#locale)}">Uses OrderService</span>
+      </li>
+      <li th:each="skill : ${result.skills}">
+        <span class="path" th:text="${skill.name}">skill</span>
+        <span class="muted" th:text="#{result.skill}">Skill</span>
+      </li>
+      <li class="muted" th:each="file, i : ${result.leftOut()}" th:if="${i.index < 10}">
+        <span class="path" th:text="${file.path}">File.java</span>
+        <span th:text="${result.findings == null} ? ${file.reason.in(#locale)} : #{result.left}">Left out</span>
+      </li>
+      <li class="muted" th:if="${result.leftOut().size() > 10}"
+          th:text="#{result.left.more(${result.leftOut().size() - 10})}">And 5 more</li>
+    </ul>
+  </details>
+
+  <p class="empty" th:if="${result.findings == null}" th:text="#{result.not.reviewed}">Not reviewed yet.</p>
+  <th:block th:if="${result.findings != null}">
+  <p class="empty" th:if="${result.findings.isEmpty() and !result.running}"
+     th:text="${result.nothingToReview()} ? #{result.nothing} : #{result.good}">No problems found.</p>
+
+  <ul class="counts" th:unless="${result.findings.isEmpty()}">
+    <li th:each="category : ${categories}" th:if="${result.count(category) > 0}">
+      <strong th:text="${result.count(category)}">1</strong>
+      <span class="category" th:classappend="${category.cssClass()}" th:text="${category.label().in(#locale)}">Critical</span>
+    </li>
+  </ul>
+
+  <ul class="findings" th:unless="${result.findings.isEmpty()}">
+    <li class="finding" th:each="finding : ${result.findings}">
+      <details th:if="${finding.expandable()}" th:data-key="|${finding.file}:${finding.line} ${finding.comment}|">
+        <summary><th:block th:replace="~{:: overview(${finding})}"></th:block></summary>
+        <div class="more">
+          <p th:if="${finding.details}" th:text="${finding.details}">Details</p>
+          <th:block th:if="${finding.code}">
+            <h3 th:text="#{result.now}">Now</h3>
+            <pre tabindex="0"><code th:text="${finding.code}">code</code></pre>
+          </th:block>
+          <th:block th:if="${finding.action}">
+            <h3 th:text="#{result.action}">What to do</h3>
+            <p class="action" th:text="${finding.action}">Action</p>
+          </th:block>
+          <th:block th:if="${finding.suggestion}">
+            <h3 th:text="#{result.suggested}">Suggested</h3>
+            <pre class="suggested" tabindex="0"><code th:text="${finding.suggestion}">code</code></pre>
+          </th:block>
+          <p class="skill" th:if="${finding.skill}" th:text="#{result.from.skill(${finding.skill})}">Skill</p>
+        </div>
+      </details>
+      <div class="plain" th:unless="${finding.expandable()}">
+        <th:block th:replace="~{:: overview(${finding})}"></th:block>
+      </div>
+    </li>
+  </ul>
+
+  <details class="read" data-key="removed" th:unless="${result.removed.isEmpty()}">
+    <summary><span th:text="#{result.removed(${result.removed.size()})}">2 findings removed</span></summary>
+    <ul class="removed">
+      <li th:each="item : ${result.removed}">
+        <span th:text="${item.finding.comment}">Comment</span>
+        <span class="muted" th:text="${item.finding.location()}">File.java:1</span>
+        <p class="muted" th:if="${item.reason}" th:text="${item.reason}">Reason</p>
+      </li>
+    </ul>
+  </details>
+  <p class="notice time-taken" th:if="${result.time}" th:text="${result.time.label().in(#locale)}">Took 48 seconds</p>
+  </th:block>
+</section>
+
+<th:block th:if="${false}">
+  <th:block th:fragment="overview(finding)">
+    <span class="category" th:classappend="${finding.category.cssClass()}"
+          th:text="${finding.category.label().in(#locale)}">Critical</span>
+    <span class="text">
+      <span class="comment" th:text="${finding.comment}">Comment</span>
+      <span class="location" th:with="link=${result.link(finding)}">
+        <a th:if="${link}" target="_blank" rel="noopener noreferrer" th:href="${link}"
+           th:title="#{result.open(${finding.file})}" th:text="${finding.location()}">File.java:1</a>
+        <span th:unless="${link}" th:title="${finding.file}" th:text="${finding.location()}">File.java:1</span>
+        <button class="copy" type="button" aria-live="polite" th:title="#{result.copy.title}"
+                th:data-copy="${finding.asComment(#locale)}" th:text="#{result.copy}">Copy</button>
+        <span class="checking" th:if="${result.unchecked.contains(finding)}"
+              th:text="#{result.checking}">Checking…</span>
+      </span>
+    </span>
+  </th:block>
+</th:block>
+</th:block>
