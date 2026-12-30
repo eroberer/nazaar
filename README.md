@@ -1,5 +1,9 @@
 # Nazaar
 
+🔗 **Website:** [eroberer.github.io/nazaar](https://eroberer.github.io/nazaar/) ·
+**Download:** [latest release](https://github.com/eroberer/nazaar/releases/latest) ·
+[Installation](#installation)
+
 Paste a pull request link from your company's own Bitbucket server, press **Review**, and read the result on the page.
 
 Nazaar reads the pull request and the project's skills from Bitbucket, sends them to a model behind your company's
@@ -34,22 +38,50 @@ All names and addresses in these pictures are made up.
 
 ![The same result in the dark theme](docs/dark.png)
 
-## Download and run it
+## Installation
 
-You need Java 17 or newer. Check with `java -version`.
+There is no installer: Nazaar is one folder that you unpack and start.
 
-1. Download `nazaar-v….zip` from this repository's **Releases** page and unpack it.
-2. Open `application.yml` in the unpacked folder and enter your Bitbucket address, Bifrost address and model name.
-   Leave tokens and keys out of this file.
-3. Open a terminal in that folder and run `java -jar nazaar.jar`.
-4. Open http://localhost:8080. Settings opens by itself until everything needed is filled in. Enter your access token
-   and API key there.
+1. **Get Java 17 or newer.** Check with `java -version`. If it is missing or older, install it, for example from
+   [Adoptium](https://adoptium.net).
+2. **Download** `nazaar-v….zip` from the [latest release](https://github.com/eroberer/nazaar/releases/latest) and unpack
+   it. You get a folder named `nazaar`.
+3. **Start it.** Open a terminal in that folder and run:
 
-`application.yml` is read from the folder you start Nazaar from. Restart Nazaar after changing it. When you update, keep
-your `application.yml` and replace only `nazaar.jar`.
+   ```
+   java -jar nazaar.jar
+   ```
 
-To run it from the source code instead, use `mvn spring-boot:run`. Run the tests with `mvn test`. To use your own
-settings there, copy `release/application.yml` to the top folder of the project. Git ignores that copy.
+4. **Open** http://localhost:8080 in your browser. Settings opens by itself until everything needed is filled in. To look
+   around first, close it and choose the sample review, which needs no settings.
+5. **Connect it.** Enter your Bitbucket address and access token, and your Bifrost address, API key and model. The next
+   two sections explain where they come from.
+
+To stop Nazaar, press `Ctrl+C` in the terminal.
+
+### Optional: settings in a file
+
+To fill in the addresses and the model for everyone who uses this copy, enter them in `application.yml` in the unpacked
+folder. Leave tokens and keys out of this file. It is read from the folder you start Nazaar from. Restart Nazaar after
+changing it. If port 8080 is taken, change `server.port` there.
+
+### Update or remove
+
+To update, download the new version and replace only `nazaar.jar`. Keep your `application.yml`. To remove Nazaar, press
+**Clear all** in Settings, stop it and delete the folder.
+
+### Run it from the source code
+
+You need Java 17 or newer and Maven.
+
+```
+git clone https://github.com/eroberer/nazaar.git
+cd nazaar
+mvn spring-boot:run
+```
+
+Run the tests with `mvn test`. To use your own settings, copy `release/application.yml` to the top folder of the project.
+Git ignores that copy.
 
 ## Connect Bitbucket
 
